@@ -698,7 +698,7 @@ const PLAN_DEFAULT = {
     {year:2036, save:85000000, bonus:16000000, note:'육아기 단축근무 (하루 2시간 단축)'},
     {year:2037, save:0, bonus:0, note:'육아휴직 1년 (휴직 급여 연 2,310만 원으로 생활비 충당)'},
   ],
-  retire:{expense:4500000, severance:120000000, ret:7, inflation:0, rentAge:60, rent:1000000, pensionAge:65, pension:3000000, lifeAge:90},
+  retire:{expense:4500000, severance:120000000, ret:7, inflation:0, rentAge:60, rent:0, sellAge:60, sellPrice:0, rentPay:2000000, pensionAge:65, pension:3000000, lifeAge:90},
   exclude:['부동산','퇴직연금'],
 };
 function planCfg(){
@@ -711,9 +711,19 @@ function planCfg(){
   const p = state.plan;
   if(!Array.isArray(p.years)) p.years = [];
   if(!Array.isArray(p.exclude)) p.exclude = [];
+  /* 60세에 집을 팔아 금융투자로 돌리고, 이후 월세 200만 원을 내는 계획으로 전환 */
+  if(!p.sellMig){
+    p.sellMig = 1;
+    p.retire = Object.assign({}, p.retire, {sellAge:60, rentPay:2000000, rent:0});
+    save();
+  }
   p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
   return p;
 }
+/* 가족 탭의 '부동산' 합계 */
+function estateSum(){ const e = familyParts().find(x=>x.name==='부동산'); return e ? e.amount : 0; }
+/* 매각 금액: 직접 입력이 없으면 가족 탭의 부동산 금액 */
+function sellAmount(p){ return p.retire.sellPrice>0 ? p.retire.sellPrice : estateSum(); }
 /* 억 단위 짧게: 10.2억, 3,500만 */
 function eok(n){
   n = Math.round(n||0); const a = Math.abs(n), s = n<0?'-':'';
@@ -754,17 +764,24 @@ function drawdown(p, startBal){
   const RY = lastYear(p) + 1, retireAge = ageEnd(p, RY-1);
   const interestM = 0;
   let bal = startBal + (R.severance||0), deplete = null;
+  const sellOn = R.sellAge>0, sellAmt = sellOn ? sellAmount(p) : 0;
+  let soldDone = false;
   const rows = [];
   for(let a=retireAge, Y=RY; a<R.lifeAge; a++, Y++){
     const k = Math.pow(1+inf, Y - p.startYear);
-    const rentOn = a>=R.rentAge, penOn = a>=R.pensionAge;
-    const income = ((rentOn?R.rent:0) + (penOn?R.pension:0))*k;
-    const expense = R.expense*k;
-    const needM = Math.max(0, expense - income) + interestM;
+    const sold = sellOn && a>=R.sellAge;
     const start = bal;
+    /* 매각한 해 초에 집 판 돈을 금융자산에 넣어 투자 */
+    let saleIn = 0;
+    if(sold && !soldDone){ soldDone = true; saleIn = sellAmt; bal += saleIn; }
+    const rentOn = !sold && R.rent>0 && a>=R.rentAge, penOn = a>=R.pensionAge;
+    const income = ((rentOn?R.rent:0) + (penOn?R.pension:0))*k;
+    const base = R.expense*k, rentOut = sold ? (R.rentPay||0)*k : 0;
+    const expense = base + rentOut;
+    const needM = Math.max(0, expense - income) + interestM;
     bal -= needM*12;
     if(bal<0){ if(deplete===null) deplete = a; bal = 0; } else bal *= (1+g);
-    rows.push({year:Y, age:a, rentOn, penOn, income, expense, needM, start, bal});
+    rows.push({year:Y, age:a, rentOn, penOn, sold, saleIn, income, base, rentOut, expense, needM, start, bal});
   }
   return {rows, deplete, retireAge, RY, end:bal, total:startBal + (R.severance||0)};
 }
@@ -811,6 +828,8 @@ function renderRetire(){
   const arow = (l, v) => `<div class="asset"><span class="nm">${l}</span><span class="amt"><b>${v}</b></span></div>`;
   /* 은퇴 후 자산이 한 번도 줄지 않는지 */
   const steady = ok && dd.rows.every(r=>r.bal>=r.start-1);
+  const sellOn = R.sellAge>0, sellAmt = sellAmount(p);
+  const houseTxt = sellOn ? `${esc(p.house)} ${R.sellAge}세에 ${sellAmt>0?W(sellAmt)+' ':''}매각 → 금융투자` : `${esc(p.house)} 별도`;
   let html = '';
 
   /* 1. 요약 */
@@ -819,12 +838,13 @@ function renderRetire(){
     <div class="rt-sub">연 수익률 ${p.ret}% · 기본 저축 + 매년 상여금${R.severance?` + 퇴직금 ${eok(R.severance)}`:''}</div>
     <div class="muted">${dd.RY}년 초 은퇴 시점 총 금융자산</div>
     <div class="rt-pct c-brand">${eok(dd.total)}<span style="font-size:20px">원</span></div>
-    <div class="hint">${dd.RY-1}년 말 ${W(acc.end)}${R.severance?` + 퇴직금 ${W(R.severance)}`:''} · ${esc(p.house)} 별도</div>
+    <div class="hint">${dd.RY-1}년 말 ${W(acc.end)}${R.severance?` + 퇴직금 ${W(R.severance)}`:''} · ${houseTxt}</div>
+    ${sellOn && sellAmt<=0?`<div class="msg mid">${esc(p.house)} 매각 금액이 없어요. 가족 탭에 ‘부동산’을 넣거나 <b>설정</b>에서 매각 금액을 입력해 주세요.</div>`:''}
     <div class="vs">
       <div><div class="l">${R.lifeAge}세 예상 금융자산</div><div class="v ${ok?'c-good':'c-over'}">${ok?W(dd.end):'0원'}</div></div>
       <div><div class="l">자산이 바닥나는 나이</div><div class="v ${ok?'c-good':'c-over'}">${ok?'없음 ✓':dd.deplete+'세'}</div></div>
     </div>
-    ${steady?`<div class="msg good">${R.rentAge}세 ${esc(p.house)} 월세(월 ${eok(R.rent)}), ${R.pensionAge}세 부부 국민연금(월 ${eok(R.pension)})까지 더해져서, 은퇴 직후부터 매달 ${eok(R.expense)} 원씩 꺼내 써도 자산이 줄지 않아요 🎉</div>`
+    ${steady?`<div class="msg good">${sellOn?`${R.sellAge}세에 ${esc(p.house)}을 팔아 금융투자로 돌리고, ${R.pensionAge}세 부부 국민연금(월 ${eok(R.pension)})까지 더해져서, 매달 생활비 ${eok(R.expense)}에 월세 ${eok(R.rentPay)}까지 꺼내 써도 자산이 줄지 않아요 🎉`:`${R.pensionAge}세 부부 국민연금(월 ${eok(R.pension)})까지 더해져서, 은퇴 직후부터 매달 ${eok(R.expense)}원씩 꺼내 써도 자산이 줄지 않아요 🎉`}</div>`
       : ok?`<div class="msg good">계획대로면 ${R.lifeAge}세까지 금융자산이 남아요 🎉</div>`
         :`<div class="msg bad"><b>${dd.deplete}세</b>에 금융자산이 바닥나요. 생활비나 은퇴 시기를 조정해 보세요.</div>`}
   </div>`;
@@ -882,7 +902,7 @@ function renderRetire(){
     ${acc.rows.map(rowHtml).join('')}
     <div class="yr goal">
       <div class="y"><b>만 ${dd.retireAge}세</b><span>${dd.RY} 초</span></div>
-      <div class="s">🎉 은퇴 시작<em>${R.severance?`퇴직금 ${manW(R.severance)} 합산`:'퇴직금 별도'} · ${esc(p.house)} 별도</em></div>
+      <div class="s">🎉 은퇴 시작<em>${R.severance?`퇴직금 ${manW(R.severance)} 합산`:'퇴직금 별도'} · ${houseTxt}</em></div>
       <div class="b c-brand">${W(dd.total)}</div>
     </div>
   </div>`;
@@ -890,26 +910,29 @@ function renderRetire(){
   /* 5. 은퇴 후 단계별 현금흐름 */
   const groups = [];
   dd.rows.forEach(r=>{
-    const k = (r.rentOn?1:0) + (r.penOn?2:0), g = groups[groups.length-1];
+    const k = (r.rentOn?1:0) + (r.penOn?2:0) + (r.sold?4:0), g = groups[groups.length-1];
     if(g && g.k===k) { g.to = r.age; g.last = r; }
     else groups.push({k, from:r.age, to:r.age, first:r, last:r});
   });
   const title = g => {
-    const inc = [g.k&2?'부부 국민연금':'', g.k&1?`${esc(p.house)} 월세`:''].filter(Boolean);
+    const inc = [g.k&2?'부부 국민연금':'', g.k&1?`${esc(p.house)} 월세 수입`:''].filter(Boolean);
     const draw = g.first.needM>0;
-    if(!inc.length) return '금융자산 인출 생활';
-    return inc.join(' + ') + (draw?' + 금융자산 인출':'');
+    const pre = g.k&4 ? (g.first.saleIn>0?`${esc(p.house)} 매각 → 금융투자 · `:'월세살이 · ') : '';
+    if(!inc.length) return pre + '금융자산 인출 생활';
+    return pre + inc.join(' + ') + (draw?' + 금융자산 인출':'');
   };
   html += `<div class="card">
     <div class="card-h"><h2>은퇴 후 ${groups.length}단계 현금흐름</h2><button class="btn soft sm" data-act="planRetire">설정</button></div>
-    <div class="rt-sub">월 생활비 ${W(R.expense)} · ${R.lifeAge}세까지${R.inflation>0?` · 물가 ${R.inflation}%`:''}</div>
+    <div class="rt-sub">월 생활비 ${W(R.expense)}${sellOn?` · ${R.sellAge}세부터 월세 ${W(R.rentPay)}`:''} · ${R.lifeAge}세까지${R.inflation>0?` · 물가 ${R.inflation}%`:''}</div>
     ${groups.map((g,i)=>{
       const last = i===groups.length-1;
       return `<div class="phase">
         <div class="ph-h"><span><span class="ph-n">${i+1}단계</span>${last?`${g.from}세 이후`:`${g.from}~${g.to}세`}</span><span class="muted">${g.to-g.from+1}년</span></div>
         <div class="ph-t">${title(g)}</div>
-        ${arow('월 생활비', W(g.first.expense))}
-        ${g.k&1?arow(`${esc(p.house)} 월세`, '+'+W((R.rent)*Math.pow(1+R.inflation/100, g.first.year-p.startYear))):''}
+        ${g.first.saleIn>0?arow(`${esc(p.house)} 매각 자금 투입`, `<span class="c-good">+${W(g.first.saleIn)}</span>`):''}
+        ${arow('월 생활비', W(g.first.base))}
+        ${g.k&4?arow('월세 (매달 지출)', `<span class="c-over">−${W(g.first.rentOut)}</span>`):''}
+        ${g.k&1?arow(`${esc(p.house)} 월세 수입`, '+'+W((R.rent)*Math.pow(1+R.inflation/100, g.first.year-p.startYear))):''}
         ${g.k&2?arow('부부 국민연금', '+'+W((R.pension)*Math.pow(1+R.inflation/100, g.first.year-p.startYear))):''}
         ${arow('금융자산에서 월 인출', `<span class="${g.first.needM>0?'c-mid':'c-good'}">${g.first.needM>0?W(g.first.needM):'없음 ✓'}</span>`)}
         ${arow('금융자산', `${W(g.first.start)} → ${W(g.last.bal)}`)}
@@ -1071,7 +1094,7 @@ document.addEventListener('click', e=>{
       {name:'startAge', label:'시작 연도 말 나이 (세)', plain:true, value:p.startAge, required:true},
       {name:'startAsset', label:'시작 금융자산 (원)', numeric:true, value:w(p.startAsset)},
       {name:'ret', label:'은퇴 전 연 투자수익률 (%)', plain:true, value:p.ret, hint:'S&P 500·나스닥 100 중심 적립 기준'},
-      {name:'house', label:'집 이름', value:p.house, hint:'월세 전환할 집 (금융자산과 별도)'},
+      {name:'house', label:'집 이름', value:p.house, hint:'은퇴 후 팔아서 금융투자로 돌릴 집'},
     ], d=>{
       const sy = num(d.startYear);
       if(sy<1990 || sy>2100){ alert('연도를 확인해주세요'); return false; }
@@ -1106,8 +1129,11 @@ document.addEventListener('click', e=>{
     openModal('은퇴 후 설정', [
       {name:'expense', label:'은퇴 후 월 생활비 (원)', numeric:true, value:w(R.expense), hint:'계획: 월 450만~500만 원'},
       {name:'severance', label:'퇴직금 (원)', numeric:true, value:w(R.severance), hint:'은퇴할 때 금융자산에 더해요 · 0이면 별도로 둠'},
-      {name:'rentAge', label:'월세 받기 시작 나이 (세)', plain:true, value:R.rentAge},
-      {name:'rent', label:`${p.house} 월세 (원)`, numeric:true, value:w(R.rent)},
+      {name:'sellAge', label:`${p.house} 매각 나이 (세)`, plain:true, value:R.sellAge, hint:'이 나이에 집을 팔아 금융자산으로 투자해요 · 0이면 팔지 않음'},
+      {name:'sellPrice', label:'매각 금액 (원)', numeric:true, value:R.sellPrice?w(R.sellPrice):'', ph:estateSum()?w(estateSum()):'예: 600,000,000', hint:`비워두면 가족 탭의 부동산 금액(${eok(estateSum())}원)을 써요`},
+      {name:'rentPay', label:'매각 후 내는 월세 (원)', numeric:true, value:w(R.rentPay), hint:'매달 금융자산에서 꺼내 써요'},
+      {name:'rentAge', label:'매각 전 월세 받기 시작 나이 (세)', plain:true, value:R.rentAge},
+      {name:'rent', label:`매각 전 ${p.house} 월세 수입 (원)`, numeric:true, value:w(R.rent), hint:'세를 놓지 않으면 0'},
       {name:'pensionAge', label:'국민연금 받기 시작 나이 (세)', plain:true, value:R.pensionAge},
       {name:'pension', label:'부부 국민연금 월액 (원)', numeric:true, value:w(R.pension)},
       {name:'ret', label:'은퇴 후 연 수익률 (%)', plain:true, value:R.ret, hint:'은퇴 후 더 안전하게 굴리면 낮춰 보세요'},
@@ -1117,6 +1143,7 @@ document.addEventListener('click', e=>{
       const life = num(d.lifeAge);
       if(life <= ageEnd(p, lastYear(p))){ alert('기대 수명은 은퇴 나이보다 커야 해요'); return false; }
       Object.assign(R, {expense:num(d.expense), severance:num(d.severance), rentAge:num(d.rentAge), rent:num(d.rent),
+        sellAge:num(d.sellAge), sellPrice:num(d.sellPrice), rentPay:num(d.rentPay),
         pensionAge:num(d.pensionAge), pension:num(d.pension), ret:num(d.ret), inflation:num(d.inflation), lifeAge:life});
     });
   }
