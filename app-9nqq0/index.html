@@ -886,10 +886,10 @@ function renderRetire(){
   const target = nowY<=p.startYear ? {year:p.startYear, bal:p.startAsset} : acc.rows.find(r=>r.year===nowY);
   const rate = target && target.bal>0 ? cur/target.bal*100 : 0;
   html += `<div class="card">
-    <div class="card-h"><h2>지금 진행 상황</h2></div>
-    ${target ? `<div class="row" style="align-items:flex-end">
+    <div class="card-h"><h2>지금 진행 상황</h2>${target?`<span class="muted">${target.year}년 말 목표 <b style="color:var(--text)">${W(target.bal)}</b></span>`:''}</div>
+    ${target ? `<div class="row" style="align-items:flex-start">
       <div><div class="muted">지금 금융자산</div><div class="big">${money(cur)}</div></div>
-      <div style="text-align:right"><div class="muted">${target.year}년 말 목표 ${W(target.bal)}</div><div class="money big ${rateCls(rate)}">${pct(rate)}</div></div>
+      <div style="text-align:right"><div class="muted">달성률</div><div class="money big ${rateCls(rate)}">${pct(rate)}</div></div>
     </div>
     <div class="bar"><i style="width:${Math.min(100,rate)}%;background:${rateColor(rate)}"></i></div>
     <div class="row muted"><span>${cur>=target.bal?'<b class="c-good">올해 목표 달성 🎉</b>':`목표까지 <b class="c-mid">${W(target.bal-cur)}</b> 남음`}</span></div>`
