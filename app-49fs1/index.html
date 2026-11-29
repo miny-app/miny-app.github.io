@@ -65,6 +65,15 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
   pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;white-space:pre-line;line-height:1.45;
 }
 #toast.show{opacity:1;}
+#fireBar{
+  position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:94%;z-index:3;
+  min-height:44px;border:0;border-radius:999px;background:rgba(200,40,30,.95);color:#fff;font-size:15px;font-weight:800;
+  padding:0 18px;font-family:inherit;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.45);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;touch-action:manipulation;animation:firePulse 1.2s ease-in-out infinite;
+}
+@keyframes firePulse{0%,100%{background:rgba(200,40,30,.95);}50%{background:rgba(235,95,30,.98);}}
+#stage.fire #hint{top:60px;}
+#stage.fire #toast{top:100px;}
 #toast.good{color:#8ff0b4;}
 #toast.bad{color:#ff9d9f;}
 
@@ -126,6 +135,8 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 .card .in{color:#8ff0b4;}
 .card .out{color:#ff9d9f;}
 .ltable tr.tot td{font-weight:800;border-top:2px solid #4a5684;border-bottom:0;}
+.ltable td.res{color:#c9d1e6;font-size:12px;}
+.ltable.log td{font-size:13px;vertical-align:top;}
 
 /* 모달 */
 #modal{
@@ -183,6 +194,7 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
     <canvas id="cv"></canvas>
     <div id="hint" class="hidden"></div>
     <div id="toast"></div>
+    <button id="fireBar" class="hidden"></button>
     <div id="sheet" class="hidden scrollable">
       <div class="sheetHead">
         <div id="sheetTitle"></div>
@@ -250,11 +262,15 @@ const CONFIG = {
   CELL_W: 20,              // 칸 폭(월드 px)
   FLOOR_H: 36,             // 층 높이(월드 px)
   MAX_FLOOR: 60,           // 지상 최고층
-  MIN_FLOOR: 1,            // 지을 수 있는 최저층 (0 이하는 뒤 단계의 지하용)
+  MIN_FLOOR: -4,           // 지을 수 있는 최저층 (0 = B1, -1 = B2, … -4 = B5)
   STREET_CELLS: 5,         // 땅 좌우 거리 폭(칸)
 
   START_MONEY: 3000,       // 시작 자금(만 원)
-  PRICES: { lobby: 5, floor: 2, office: 400, condo: 300, cafe: 200, restaurant: 500, shop: 250, cinema: 1500, hotelRoom: 300, hotelSuite: 900 },
+  PRICES: {
+    lobby: 5, floor: 2, office: 400, condo: 300, cafe: 200, restaurant: 500, shop: 250, cinema: 1500, hotelRoom: 300, hotelSuite: 900,
+    basement: 10,          // 지하 바닥 1칸(굴착비 포함)
+    parking: 300, security: 400, medical: 600, janitor: 250,
+  },
   OFFICE_RENT: 30,         // 사무실 하루 임대료
   CONDO_FEE: 4,            // 주거 하루 관리비
   CONDO_MOVE_IN: 250,      // 주거 입주금
@@ -346,7 +362,7 @@ const CONFIG = {
   VISITOR: {
     MAX: 300,                 // 한꺼번에 빌딩 안에 있을 수 있는 바깥 손님
     GIVE_UP_WAIT_MIN: 15,     // 엘리베이터를 이만큼 넘게 기다리면 포기
-    FLOOR_FACTOR: { ground: 1, low: 0.7, sky: 0.8, high: 0.4 }, // 1층 / 2~LOW_MAX_FLOOR층 / 스카이 로비 / 그 밖
+    FLOOR_FACTOR: { ground: 1, b1: 0.8, low: 0.7, sky: 0.8, high: 0.4 }, // 1층 / B1 / 2~LOW_MAX_FLOOR층 / 스카이 로비 / 그 밖
     LOW_MAX_FLOOR: 5,
     WEEKEND_MULT: { shop: 1.5, cinema: 1.5 },
     CINEMA_SPAWN_SPREAD_MIN: 20, // 입장 시작 뒤 이 시간 동안 나눠서 온다
@@ -358,7 +374,9 @@ const CONFIG = {
     CHANCE: 0.6, CHANCE_BUSY: 0.9, BUSY_WEEKDAYS: [4, 5], // 금·토
     DINNER_FROM: 18 * 60, DINNER_TO: 20 * 60, DINNER_CHANCE: 0.5, DINNER_TYPES: ['restaurant'],
     CHECKOUT_FROM: 7 * 60, CHECKOUT_TO: 10 * 60 + 50,
-    CLEAN_MIN: 180,           // 체크아웃 뒤 청소 시간(다음 단계에서 청소 시설로 바꾼다)
+    CLEAN_WORK_MIN: 40,       // 청소원이 객실 하나를 청소하는 시간
+    OUTSIDE_CLEAN_DELAY_MIN: 360, // 관할 청소실이 없으면 외부 업체가 이만큼 뒤에 청소
+    OUTSIDE_CLEAN_COST: 2,    // 외부 청소비(객실 1개)
     HALF_RATE_STRESS: 70, HALF_RATE: 0.5,
     HISTORY_DAYS: 7,
   },
@@ -379,6 +397,37 @@ const CONFIG = {
     WEEKEND_TYPES: ['cafe', 'restaurant', 'shop', 'cinema'],
   },
 
+  /* 주차장 */
+  PARKING: {
+    SPACES: 6, DAILY_COST: 2, FEE: 0.3,  // 주차면 수 · 하루 운영비 · 바깥 손님 1대 주차 요금
+    NO_SPACE_STRESS: 10,                  // 빈 주차면이 없어 거리로 드나들 때
+    CAR_CHANCE: { resident: 0.3, worker: 0.3, visitor: 0.2, guest: 0.3 },
+    VISITOR_WEEKEND_CAR: 0.35,
+  },
+  /* 관리 시설 — 관할은 시설이 있는 층의 위아래 SERVICE_RANGE개 층 */
+  SERVICE_RANGE: 10,
+  SERVICES: {
+    security: { DAILY_COST: 10, STAFF: 2, staffLabel: '경비원', color: '#4f8cff', uniform: '#2b3f73' },
+    medical:  { DAILY_COST: 12, STAFF: 2, staffLabel: '의료진', color: '#ff5d73', uniform: '#eef3f6' },
+    janitor:  { DAILY_COST: 6,  STAFF: 3, staffLabel: '청소원', color: '#3ecf9a', uniform: '#3f8f5a' },
+  },
+  JOB_NO_ROUTE_FALLBACK_MIN: 60, // 남는 직원이 있는데도 현장까지 길이 없으면 이만큼 뒤에 외부(소방대·구급차·외부 업체)로 넘긴다
+  MEDICAL_REST_MULT: 1.5,        // 의료실 관할 안 입주자가 방 안에서 줄어드는 스트레스 배율
+  /* 사건과 사고 */
+  INCIDENT: {
+    FIRE_MIN_FLOOR: 10, FIRE_CHANCE: 0.03,           // 빌딩이 10층 이상이면 매일 3%
+    FIRE_SPREAD_SIDE_MIN: 30, FIRE_SPREAD_UP_MIN: 60, // 옆 시설 / 위층으로 번지는 간격
+    FIRE_EXTINGUISH_MIN: 20,                         // 경비원이 시설 하나를 끄는 시간
+    FIRE_DEPT_DELAY_MIN: 90, FIRE_DEPT_COST: 100,    // 소방대 도착 시간과 비용
+    EVAC_FLOORS: 1, EVAC_STAY_MIN: 60,               // 대피 범위(위아래 층 수) · 대피한 뒤 밖에 머무는 시간
+    REPAIR_RATE: 0.3, DAMAGE_LEAVE_DAYS: 3,          // 수리비(시설 가격 비율) · 이 기간 안에 안 고치면 입주자가 떠남
+    HYGIENE_CHANCE: 0.05, HYGIENE_CLOSE_DAYS: 2, HYGIENE_TYPES: ['cafe', 'restaurant'],
+    THEFT_CHANCE: 0.04, THEFT_RATE: 0.5, THEFT_TYPES: ['cafe', 'restaurant', 'shop'],
+    COLLAPSE_STRESS: 90, COLLAPSE_CHANCE: 0.02, COLLAPSE_CHECK_MIN: 10, // 하루 2%를 10분마다 나눠 굴린다
+    CLINIC_REST_MIN: 60, AMBULANCE_DELAY_MIN: 45,
+    LOG_MAX: 30,
+  },
+
   ZOOM_MIN: 0.3,
   ZOOM_MAX: 4,
   TAP_SLOP: 9,             // 탭과 끌기를 가르는 거리(px)
@@ -387,11 +436,16 @@ const CONFIG = {
   TOAST_MS: 2300,
 
   SAVE_KEY: 'app-49fs1:save',
-  SAVE_VERSION: 3,
+  SAVE_VERSION: 4,
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
 const SC = CONFIG.STRESS;
 const RT = CONFIG.ROUTINE;
+const PK = CONFIG.PARKING;
+const INC = CONFIG.INCIDENT;
+/* 층 이름: 1 이상은 'n층', 0 이하는 지하(0 = B1, -1 = B2, …) */
+function floorLabel(f) { return f >= 1 ? f + '층' : 'B' + (1 - f); }
+function floorRange(a, b) { return a === b ? floorLabel(a) : floorLabel(a) + '~' + floorLabel(b); }
 // 영화관 객석 배치(칸·px)
 const CIN = { SCREEN_W: 2.4, SEAT_X0: 2.9, ROW_SHIFT: 0.6, TIER_PX: 10, PER_ROW: 10, ROWS: 4 };
 
@@ -406,12 +460,15 @@ function storeHint(name, S, w, floors, extra) {
 /* 도구 막대 분류(FACILITY_TYPES의 category) */
 const CATEGORIES = [
   { key: 'basic', name: '기본' }, { key: 'transit', name: '교통' }, { key: 'work', name: '업무·주거' },
-  { key: 'commerce', name: '상업' }, { key: 'hotel', name: '호텔' },
+  { key: 'commerce', name: '상업' }, { key: 'hotel', name: '호텔' }, { key: 'manage', name: '관리' },
 ];
 /* 정산 항목 */
 const LEDGER_ITEMS = [
   { key: 'rent', label: '임대료' }, { key: 'condoFee', label: '관리비' }, { key: 'moveIn', label: '입주금' },
-  { key: 'storeSales', label: '매장 매출' }, { key: 'lodging', label: '숙박비' }, { key: 'elevator', label: '엘리베이터 운영비', out: true },
+  { key: 'storeSales', label: '매장 매출' }, { key: 'lodging', label: '숙박비' }, { key: 'parkFee', label: '주차 요금' },
+  { key: 'elevator', label: '엘리베이터 운영비', out: true },
+  { key: 'mgmt', label: '관리 시설 운영비', out: true }, { key: 'parking', label: '주차장 운영비', out: true },
+  { key: 'extClean', label: '외부 청소비', out: true }, { key: 'repair', label: '소방·수리비', out: true },
 ];
 function newLedger() { const L = {}; for (const it of LEDGER_ITEMS) L[it.key] = 0; return L; }
 function ledgerSums(L) {
@@ -423,7 +480,7 @@ function ledgerSums(L) {
 /* 스카이 로비 층: 1층 위로 SKY_LOBBY_EVERY의 배수(최고층 제외) */
 function isSkyLobbyFloor(f) { return f > 1 && f < CONFIG.MAX_FLOOR && f % CONFIG.SKY_LOBBY_EVERY === 0; }
 function skyLobbyFloors() { const a = []; for (let f = 2; f < CONFIG.MAX_FLOOR; f++) if (isSkyLobbyFloor(f)) a.push(f); return a; }
-const SKY_TEXT = skyLobbyFloors().join('·');
+const SKY_TEXT = skyLobbyFloors().map(floorLabel).join('·'); // 예: 15층·30층·45층
 
 /* =====================================================================
  * FACILITY_TYPES — 시설 정의표. 새 시설은 여기에 한 줄 더한다.
@@ -434,7 +491,10 @@ const SKY_TEXT = skyLobbyFloors().join('·');
  *  allowedFloors(f): 놓을 수 있는 층
  *  tenancy: { role, min, max, moveInFee } — 입주자가 있는 시설
  *  store: CONFIG.SHOPS의 한 줄 — 업체가 입점해 운영하는 매장(방문 손님)
- *  hotel: CONFIG.HOTEL.ROOM/SUITE — 호텔 객실(빈방 → 투숙 중 → 청소 중)
+ *  hotel: CONFIG.HOTEL.ROOM/SUITE — 호텔 객실(빈방 → 투숙 중 → 청소 대기 → 청소 중 → 빈방)
+ *  service: CONFIG.SERVICES의 한 줄 — 관리 시설(직원이 늘 안에 있고, 관할 층의 일을 맡는다)
+ *  parking: 주차장(주차면 fac.slots), clinic: 응급 환자를 받는 의료실
+ *  noFire: 불이 번지지 않는 시설(바닥·로비·계단·엘리베이터·주차장)
  *  dailyIncome / dailyExpense(또는 dailyExpenseFor(fac)): 매일 0시 정산, incomeKey/expenseKey: 정산 항목
  *  spot(fac, slot): 입주자가 방 안에서 머무는 위치(칸 단위 x), seatPos(fac, i): 매장 자리 { cx, dy }
  *  draw(ctx, fac, x, y, w, h, env, lit, floor): 한 층(높이 2 이상이면 전체) 그리기
@@ -443,17 +503,25 @@ const FACILITY_TYPES = {
   lobby: {
     name: '로비', category: 'basic', placement: 'cells', width: 1, cost: CONFIG.PRICES.lobby,
     priceLabel: CONFIG.PRICES.lobby + '만/칸', swatch: '#e8dcc0',
-    allowedFloors: f => f === 1 || isSkyLobbyFloor(f), floorRuleText: `로비는 1층과 스카이 로비(${SKY_TEXT}층)에만`,
+    allowedFloors: f => f === 1 || isSkyLobbyFloor(f), floorRuleText: `로비는 1층과 스카이 로비(${SKY_TEXT})에만`,
     role: '1층·스카이 로비 통로 · 위층 받침 · 급행과 일반 엘리베이터를 갈아타는 층',
-    hint: `로비: 1층과 스카이 로비(${SKY_TEXT}층)에 깔기 · 스카이 로비에서 급행↔일반 엘리베이터를 갈아탑니다 · 탭하거나 가로로 끌기`,
-    draw: drawLobby, isLit: () => true,
+    hint: `로비: 1층과 스카이 로비(${SKY_TEXT})에 깔기 · 스카이 로비에서 급행↔일반 엘리베이터를 갈아탑니다 · 탭하거나 가로로 끌기`,
+    draw: drawLobby, isLit: () => true, noFire: true,
   },
   floor: {
     name: '바닥', category: 'basic', placement: 'cells', width: 1, cost: CONFIG.PRICES.floor,
     priceLabel: CONFIG.PRICES.floor + '만/칸', swatch: '#c9ced6',
     allowedFloors: f => f >= 2, floorRuleText: '2층 이상',
     role: '통로 · 위층 받침',
-    draw: drawFloorCell, isLit: () => true,
+    draw: drawFloorCell, isLit: () => true, noFire: true,
+  },
+  basement: {
+    name: '지하 바닥', category: 'basic', placement: 'cells', width: 1, cost: CONFIG.PRICES.basement,
+    priceLabel: CONFIG.PRICES.basement + '만/칸', swatch: '#8a8f98',
+    allowedFloors: f => f <= 0, floorRuleText: `지하(B1~${floorLabel(CONFIG.MIN_FLOOR)})만`,
+    role: '지하 통로 · 아래 지하층 받침 (굴착비 포함)',
+    hint: `지하 바닥: B1~${floorLabel(CONFIG.MIN_FLOOR)} · B2 아래는 바로 위 지하층이 있어야 팔 수 있습니다 · 칸당 ${CONFIG.PRICES.basement}만(굴착비 포함) · 탭하거나 가로로 끌기`,
+    draw: drawBasementCell, isLit: () => true, noFire: true,
   },
   office: {
     name: '사무실', category: 'work', placement: 'block', width: 6, cost: CONFIG.PRICES.office,
@@ -477,52 +545,52 @@ const FACILITY_TYPES = {
     name: '엘리베이터', category: 'transit', expenseKey: 'elevator', placement: 'shaft', width: 2, spec: CONFIG.ELEVATOR,
     costFor: nFloors => CONFIG.ELEVATOR.BASE_COST + CONFIG.ELEVATOR.COST_PER_FLOOR * nFloors,
     priceLabel: CONFIG.ELEVATOR.BASE_COST + '만+' + CONFIG.ELEVATOR.COST_PER_FLOOR + '/층', swatch: '#5b6478',
-    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    allowedFloors: f => f >= CONFIG.MIN_FLOOR, floorRuleText: floorLabel(CONFIG.MIN_FLOOR) + '~' + floorLabel(CONFIG.MAX_FLOOR),
     dailyExpenseFor: fac => CONFIG.ELEVATOR.DAILY_COST * carCount(fac),
     isElevator: true, role: '층 사이 이동 · 통로 · 받침',
-    hint: `엘리베이터: 정원 ${CONFIG.ELEVATOR.CAPACITY} · 최대 ${CONFIG.ELEVATOR.MAX_SPAN}개 층 · 탭하거나 위아래로 끌어서 운행 구간 고르기`,
-    draw: drawShaft, isLit: () => true, noNightShade: true,
+    hint: `엘리베이터: 정원 ${CONFIG.ELEVATOR.CAPACITY} · 최대 ${CONFIG.ELEVATOR.MAX_SPAN}개 층 · 지하까지 내려갈 수 있음 · 탭하거나 위아래로 끌어서 운행 구간 고르기`,
+    draw: drawShaft, isLit: () => true, noNightShade: true, noFire: true,
   },
   express: {
     name: '급행 엘리베이터', toolName: '급행', category: 'transit', expenseKey: 'elevator', placement: 'shaft', width: 2, spec: CONFIG.EXPRESS, express: true,
     costFor: nFloors => CONFIG.EXPRESS.BASE_COST + CONFIG.EXPRESS.COST_PER_FLOOR * nFloors,
     priceLabel: CONFIG.EXPRESS.BASE_COST + '만+' + CONFIG.EXPRESS.COST_PER_FLOOR + '/층', swatch: '#b0893a',
-    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    allowedFloors: f => f >= CONFIG.MIN_FLOOR, floorRuleText: floorLabel(CONFIG.MIN_FLOOR) + '~' + floorLabel(CONFIG.MAX_FLOOR),
     dailyExpenseFor: fac => CONFIG.EXPRESS.DAILY_COST * carCount(fac),
     isElevator: true, role: '급행 · 1층·스카이 로비·구간 양 끝에만 섬 · 통로 · 받침',
-    hint: `급행: 정원 ${CONFIG.EXPRESS.CAPACITY} · 1층·스카이 로비(${SKY_TEXT}층)·구간 맨 아래/위층에만 섭니다 · 위아래로 끌어서 구간 고르기`,
-    draw: drawShaft, isLit: () => true, noNightShade: true,
+    hint: `급행: 정원 ${CONFIG.EXPRESS.CAPACITY} · 1층·스카이 로비(${SKY_TEXT})·구간 맨 아래/위층에만 섭니다 · 위아래로 끌어서 구간 고르기`,
+    draw: drawShaft, isLit: () => true, noNightShade: true, noFire: true,
   },
   stair: {
     name: '계단', category: 'basic', placement: 'stair', width: 2, cost: CONFIG.STAIR.COST,
     priceLabel: CONFIG.STAIR.COST + '만', swatch: '#b9a27e',
-    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    allowedFloors: f => f >= CONFIG.MIN_FLOOR, floorRuleText: floorLabel(CONFIG.MIN_FLOOR) + '~' + floorLabel(CONFIG.MAX_FLOOR),
     isStair: true, role: '두 층을 잇는 계단 · 통로 · 받침',
-    hint: '계단: 아래층을 탭하기 (그 층과 바로 위층을 잇습니다)',
-    draw: drawStair, slab: drawStairSlab, isLit: () => true,
+    hint: '계단: 아래층을 탭하기 (그 층과 바로 위층을 잇습니다 · B1을 탭하면 B1과 1층)',
+    draw: drawStair, slab: drawStairSlab, isLit: () => true, noFire: true,
   },
   cafe: {
     name: '카페', category: 'commerce', placement: 'block', width: 4, cost: CONFIG.PRICES.cafe,
     priceLabel: CONFIG.PRICES.cafe + '만', swatch: '#c79a6b',
-    allowedFloors: f => f >= 1, floorRuleText: '1층 이상',
+    allowedFloors: f => f >= 0, floorRuleText: '1층 이상 또는 B1(지하 상가)',
     store: CONFIG.SHOPS.cafe, incomeKey: 'storeSales',
-    hint: storeHint('카페', CONFIG.SHOPS.cafe, 4, '1층 이상'),
+    hint: storeHint('카페', CONFIG.SHOPS.cafe, 4, '1층 이상·B1'),
     draw: drawCafe, isLit: fac => storeState(fac) !== 'closed',
   },
   restaurant: {
     name: '식당', category: 'commerce', placement: 'block', width: 8, cost: CONFIG.PRICES.restaurant,
     priceLabel: CONFIG.PRICES.restaurant + '만', swatch: '#d3653f',
-    allowedFloors: f => f >= 1, floorRuleText: '1층 이상',
+    allowedFloors: f => f >= 0, floorRuleText: '1층 이상 또는 B1(지하 상가)',
     store: CONFIG.SHOPS.restaurant, incomeKey: 'storeSales',
-    hint: storeHint('식당', CONFIG.SHOPS.restaurant, 8, '1층 이상'),
+    hint: storeHint('식당', CONFIG.SHOPS.restaurant, 8, '1층 이상·B1'),
     draw: drawRestaurant, isLit: fac => storeState(fac) !== 'closed',
   },
   shop: {
     name: '상가', category: 'commerce', placement: 'block', width: 4, cost: CONFIG.PRICES.shop,
     priceLabel: CONFIG.PRICES.shop + '만', swatch: '#5d8fd0',
-    allowedFloors: f => f >= 1, floorRuleText: '1층 이상',
+    allowedFloors: f => f >= 0, floorRuleText: '1층 이상 또는 B1(지하 상가)',
     store: CONFIG.SHOPS.shop, incomeKey: 'storeSales',
-    hint: storeHint('상가', CONFIG.SHOPS.shop, 4, '1층 이상'),
+    hint: storeHint('상가', CONFIG.SHOPS.shop, 4, '1층 이상·B1'),
     draw: drawShop, isLit: fac => storeState(fac) !== 'closed',
   },
   cinema: {
@@ -551,6 +619,46 @@ const FACILITY_TYPES = {
     spot: (fac, slot) => fac.x + fac.w * [0.3, 0.38, 0.46, 0.54][slot % 4],
     draw: drawHotelRoom,
   },
+  parking: {
+    name: '주차장', category: 'manage', placement: 'block', width: 6, cost: CONFIG.PRICES.parking,
+    priceLabel: CONFIG.PRICES.parking + '만', swatch: '#6f7a8c',
+    allowedFloors: f => f <= 0, floorRuleText: '지하(B1~' + floorLabel(CONFIG.MIN_FLOOR) + ')만',
+    parking: true, dailyExpense: CONFIG.PARKING.DAILY_COST, expenseKey: 'parking',
+    role: `주차면 ${CONFIG.PARKING.SPACES}대 · 차를 가진 사람이 여기서 드나듦 · 바깥 손님 1대 ${CONFIG.PARKING.FEE}만`,
+    hint: `주차장: 폭 6칸 · 지하만 · 주차면 ${CONFIG.PARKING.SPACES}대 · 하루 운영비 ${CONFIG.PARKING.DAILY_COST}만 · 놓을 곳을 탭하기`,
+    draw: drawParking, isLit: () => true, noFire: true,
+  },
+  security: {
+    name: '보안실', category: 'manage', placement: 'block', width: 4, cost: CONFIG.PRICES.security,
+    priceLabel: CONFIG.PRICES.security + '만', swatch: CONFIG.SERVICES.security.color,
+    allowedFloors: f => f <= 0 || f >= 2, floorRuleText: '지하 또는 2층 이상',
+    service: CONFIG.SERVICES.security, dailyExpense: CONFIG.SERVICES.security.DAILY_COST, expenseKey: 'mgmt',
+    role: '관할 층의 화재를 경비원이 진화 · 관할 매장의 도난을 막음',
+    hint: `보안실: 폭 4칸 · 지하 또는 2층 이상 · 경비원 ${CONFIG.SERVICES.security.STAFF}명 · 위아래 ${CONFIG.SERVICE_RANGE}개 층 관할 · 놓을 곳을 탭하기`,
+    spot: (fac, slot) => fac.x + fac.w * [0.3, 0.62][slot % 2],
+    draw: drawSecurity, isLit: () => true,
+  },
+  medical: {
+    name: '의료실', category: 'manage', placement: 'block', width: 6, cost: CONFIG.PRICES.medical,
+    priceLabel: CONFIG.PRICES.medical + '만', swatch: CONFIG.SERVICES.medical.color,
+    allowedFloors: f => f <= 0 || f >= 2, floorRuleText: '지하 또는 2층 이상',
+    service: CONFIG.SERVICES.medical, dailyExpense: CONFIG.SERVICES.medical.DAILY_COST, expenseKey: 'mgmt', clinic: true,
+    role: `관할 층의 응급 환자를 의료진이 데려와 치료 · 관할 입주자의 방 안 스트레스 회복 ${CONFIG.MEDICAL_REST_MULT}배`,
+    hint: `의료실: 폭 6칸 · 지하 또는 2층 이상 · 의료진 ${CONFIG.SERVICES.medical.STAFF}명 · 위아래 ${CONFIG.SERVICE_RANGE}개 층 관할 · 놓을 곳을 탭하기`,
+    spot: (fac, slot) => fac.x + [0.55, 1.35][slot % 2],
+    seatPos: (fac, i) => ({ cx: fac.x + [2.55, 3.8, 5.05][((i % 3) + 3) % 3], dy: 7 }),
+    draw: drawMedical, isLit: () => true,
+  },
+  janitor: {
+    name: '청소실', category: 'manage', placement: 'block', width: 4, cost: CONFIG.PRICES.janitor,
+    priceLabel: CONFIG.PRICES.janitor + '만', swatch: CONFIG.SERVICES.janitor.color,
+    allowedFloors: f => f <= 0 || f >= 2, floorRuleText: '지하 또는 2층 이상',
+    service: CONFIG.SERVICES.janitor, dailyExpense: CONFIG.SERVICES.janitor.DAILY_COST, expenseKey: 'mgmt',
+    role: '관할 호텔 객실을 청소원이 청소 · 관할 카페·식당의 위생 문제를 막음',
+    hint: `청소실: 폭 4칸 · 지하 또는 2층 이상 · 청소원 ${CONFIG.SERVICES.janitor.STAFF}명 · 위아래 ${CONFIG.SERVICE_RANGE}개 층 관할 · 놓을 곳을 탭하기`,
+    spot: (fac, slot) => fac.x + fac.w * [0.42, 0.6, 0.78][slot % 3],
+    draw: drawJanitor, isLit: () => true,
+  },
 };
 const FT = FACILITY_TYPES;
 
@@ -566,7 +674,8 @@ const R = {
   elevators: new Set(),  // 엘리베이터 시설(일반·급행)
   heap: null,            // 방 안/빌딩 밖 사람의 다음 행동 시각
   maxFloor: 0,
-  nav: null,             // 경로 찾기용 통로 묶음·노드(건설·철거 때 다시 만든다)
+  minFloor: 1,           // 지어진 가장 낮은 층(지하가 없으면 1)
+  nav: null,            // 경로 찾기용 통로 묶음·노드(건설·철거 때 다시 만든다)
   routeCache: new Map(), // (출발 층·묶음, 도착 층·묶음) → 경로
   nextCacheFlush: 0,
   stores: new Set(),     // 매장 시설
@@ -574,8 +683,13 @@ const R = {
   occ: new Map(),        // 시설 id -> 방 안에 있는 사람 id Set (집·사무실·객실·매장)
   storePrev: new Map(),  // 매장 id -> 지난번 영업 상태(영업 종료·상영 시작 감지용)
   visitorCount: 0,       // 지금 있는 바깥 손님 수
+  services: new Set(),   // 관리 시설(보안실·의료실·청소실)
+  parkings: new Set(),   // 주차장
+  cover: null,           // 관할 층 캐시 { 종류: Set(층) } — null이면 다시 계산
+  sirens: [],            // 거리의 소방차·구급차 그림 { kind, from, until }
+  fireZone: new Set(),   // 화재로 대피 중인 층
 };
-const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, category: 'basic' };
+const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic' };
 const cam = { x: 0, y: 0, zoom: 1 };
 
 class EventHeap {
@@ -611,13 +725,15 @@ function freshGameState() {
   return {
     money: CONFIG.START_MONEY, time: CONFIG.START_TIME, nextId: 1, lastSettle: null, nextVacancyCheck: CONFIG.START_TIME,
     ledger: newLedger(), yesterday: null,
+    jobs: [], fires: [], incidentLog: [], incidentsOn: true, fireAt: null, noParkToday: 0,
   };
 }
 function resetRuntime() {
   R.grid = new Map(); R.facMap = new Map(); R.personMap = new Map();
-  R.active = new Set(); R.elevators = new Set(); R.heap = new EventHeap(); R.maxFloor = 0;
+  R.active = new Set(); R.elevators = new Set(); R.heap = new EventHeap(); R.maxFloor = 0; R.minFloor = 1;
   R.nav = null; R.routeCache = new Map(); R.nextCacheFlush = 0;
   R.stores = new Set(); R.hotels = new Set(); R.occ = new Map(); R.storePrev = new Map(); R.visitorCount = 0;
+  R.services = new Set(); R.parkings = new Set(); R.cover = null; R.sirens = []; R.fireZone = new Set();
 }
 function invalidateRoutes() { R.nav = null; R.routeCache = new Map(); }
 
@@ -673,8 +789,12 @@ function addFacility(fac) {
   if (T.isElevator) R.elevators.add(fac);
   if (T.store) { R.stores.add(fac); R.storePrev.set(fac.id, storeState(fac)); }
   if (T.hotel) R.hotels.add(fac);
+  if (T.service) R.services.add(fac);
+  if (T.parking) R.parkings.add(fac);
   if (topOf(fac) > R.maxFloor) R.maxFloor = topOf(fac);
+  if (fac.floor < R.minFloor) R.minFloor = fac.floor;
   invalidateRoutes();
+  invalidateCoverage();
 }
 function removeFacility(fac) {
   for (let f = fac.floor; f <= topOf(fac); f++) {
@@ -683,18 +803,36 @@ function removeFacility(fac) {
     for (let c = fac.x; c < fac.x + fac.w; c++) if (row[c] === fac.id) row[c] = 0;
   }
   R.facMap.delete(fac.id);
-  R.elevators.delete(fac); R.stores.delete(fac); R.hotels.delete(fac);
+  R.elevators.delete(fac); R.stores.delete(fac); R.hotels.delete(fac); R.services.delete(fac); R.parkings.delete(fac);
   R.occ.delete(fac.id); R.storePrev.delete(fac.id);
-  R.maxFloor = 0;
-  for (const f of R.facMap.values()) if (topOf(f) > R.maxFloor) R.maxFloor = topOf(f);
+  R.maxFloor = 0; R.minFloor = 1;
+  for (const f of R.facMap.values()) {
+    if (topOf(f) > R.maxFloor) R.maxFloor = topOf(f);
+    if (f.floor < R.minFloor) R.minFloor = f.floor;
+  }
   invalidateRoutes();
+  invalidateCoverage();
 }
 
 /* =====================================================================
  * 건설과 배치 검사
  * ===================================================================== */
 function floorAllowed(T, f) { return f >= CONFIG.MIN_FLOOR && f <= CONFIG.MAX_FLOOR && T.allowedFloors(f); }
-function supported(f, c) { return f <= 1 || cellAt(f - 1, c) !== 0; } // 1층은 땅이 받친다
+// 받침: 2층 이상은 아래층 칸, 1층과 B1은 땅, B2 이하는 바로 위 지하층 칸(위에서부터 파 내려간다)
+function supported(f, c) {
+  if (f >= 2) return cellAt(f - 1, c) !== 0;
+  if (f >= 0) return true;
+  return cellAt(f + 1, c) !== 0;
+}
+// 여러 층에 걸친 시설: 받침이 되는 칸이 같은 시설 안에 있으면 그것으로 충분하다
+function areaSupported(lo, hi, x, w) {
+  for (let f = lo; f <= hi; f++) for (let c = x; c < x + w; c++) {
+    if (f >= 2) { if (f - 1 < lo && !cellAt(f - 1, c)) return false; }
+    else if (f <= -1) { if (f + 1 > hi && !cellAt(f + 1, c)) return false; }
+  }
+  return true;
+}
+function supportFailText(lo) { return lo <= -1 ? '받침 없음 · 바로 위 지하층부터 파 주세요' : '받침 없음'; }
 function placementCost(T, nCells, nFloors) { return T.costFor ? T.costFor(nFloors) : T.cost * nCells; }
 
 // args: cells {floor,x0,x1} / block {floor,x} / shaft {x,f0,f1}
@@ -716,7 +854,7 @@ function validatePlacement(typeKey, args) {
     }
     res.cost = placementCost(T, res.items.length, 1);
     if (!res.items.length) return fail('겹침');
-    if (missing) return fail('받침 없음');
+    if (missing) return fail(supportFailText(f));
   } else if (T.placement === 'block') {
     // 높이가 2개 층 이상이면 모든 층의 칸이 비어 있어야 하고, 받침은 맨 아래층 밑에만 필요하다
     const H = T.height || 1;
@@ -727,7 +865,7 @@ function validatePlacement(typeKey, args) {
       if (!floorAllowed(T, ff)) return fail('층 제한 · ' + T.floorRuleText + (H > 1 ? ` · 높이 ${H}개 층` : ''));
     }
     for (let ff = f; ff <= top; ff++) for (let c = x; c < x + T.width; c++) if (cellAt(ff, c)) return fail('겹침');
-    for (let c = x; c < x + T.width; c++) if (!supported(f, c)) return fail('받침 없음');
+    if (!areaSupported(f, top, x, T.width)) return fail(supportFailText(f));
     res.items.push({ floor: f, x, w: T.width, top });
   } else if (T.placement === 'shaft') {
     const x = clamp(args.x, 0, GW - T.width);
@@ -740,15 +878,15 @@ function validatePlacement(typeKey, args) {
     for (let f = lo; f <= hi; f++) if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
     if (T.spec.MAX_SPAN && n > T.spec.MAX_SPAN) return fail(`구간 한도 · 최대 ${T.spec.MAX_SPAN}개 층 (지금 ${n})`);
     for (let f = lo; f <= hi; f++) for (let c = x; c < x + T.width; c++) if (cellAt(f, c)) return fail('겹침');
-    for (let c = x; c < x + T.width; c++) if (!supported(lo, c)) return fail('받침 없음');
+    if (!areaSupported(lo, hi, x, T.width)) return fail(supportFailText(hi));
     res.items.push({ floor: lo, x, w: T.width, top: hi });
   } else if (T.placement === 'stair') {
     const f = args.floor, x = clamp(args.x, 0, GW - T.width);
     res.area = { x, w: T.width, floor: f, top: f + 1 };
     res.cost = T.cost;
-    if (!floorAllowed(T, f) || !floorAllowed(T, f + 1)) return fail('층 제한 · 계단은 1~' + (CONFIG.MAX_FLOOR - 1) + '층(아래층 기준)');
+    if (!floorAllowed(T, f) || !floorAllowed(T, f + 1)) return fail(`층 제한 · 계단은 ${floorLabel(CONFIG.MIN_FLOOR)}~${floorLabel(CONFIG.MAX_FLOOR - 1)}(아래층 기준)`);
     for (let ff = f; ff <= f + 1; ff++) for (let c = x; c < x + T.width; c++) if (cellAt(ff, c)) return fail('겹침');
-    for (let c = x; c < x + T.width; c++) if (!supported(f, c)) return fail('받침 없음');
+    if (!areaSupported(f, f + 1, x, T.width)) return fail(supportFailText(f + 1));
     res.items.push({ floor: f, x, w: T.width, top: f + 1 });
   }
   if (G.money < res.cost) return fail('자금 부족');
@@ -773,8 +911,28 @@ function createFacility(typeKey, it) {
   if (T.tenancy) { fac.unhappyDays = 0; fac.reletAt = null; fac.evicted = false; }
   if (T.store) initStoreFields(fac);
   if (T.hotel) initHotelFields(fac);
+  initIncidentFields(fac);
   addFacility(fac);
+  if (T.service) for (let i = 0; i < T.service.STAFF; i++) createStaff(fac, i); // 관리 직원은 바로 들어온다
   return fac;
+}
+// 화재·손상·위생·도난·주차면 필드(불러올 때도 쓴다)
+function initIncidentFields(f) {
+  const T = FT[f.type];
+  const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
+  f.fire = num(f.fire);
+  f.fireSince = num(f.fireSince); f.fireNextSide = num(f.fireNextSide); f.fireNextUp = num(f.fireNextUp);
+  if (f.fire != null) {
+    if (f.fireSince == null) f.fireSince = G.time;
+    if (f.fireNextSide == null) f.fireNextSide = G.time + INC.FIRE_SPREAD_SIDE_MIN;
+    if (f.fireNextUp == null) f.fireNextUp = G.time + INC.FIRE_SPREAD_UP_MIN;
+  }
+  f.damagedAt = num(f.damagedAt); f.damageLeft = !!f.damageLeft;
+  if (T.store) { f.closedUntil = num(f.closedUntil); f.theftAt = num(f.theftAt); f.theftDay = num(f.theftDay); }
+  if (T.parking) {
+    f.slots = new Array(PK.SPACES).fill(0); // 실제로 주차한 사람은 불러온 뒤 다시 센다
+    f.usesToday = Number(f.usesToday) || 0; f.feeToday = Number(f.feeToday) || 0;
+  }
 }
 function initStoreFields(f) {
   f.todayCustomers = Number(f.todayCustomers) || 0;
@@ -789,8 +947,11 @@ function initStoreFields(f) {
 }
 function initHotelFields(f) {
   const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
-  if (['vacant', 'occupied', 'cleaning'].indexOf(f.status) < 0) f.status = 'vacant';
-  f.cleanUntil = num(f.cleanUntil); f.checkoutAt = num(f.checkoutAt); f.checkinAt = num(f.checkinAt);
+  if (['vacant', 'occupied', 'cleanWait', 'cleaning'].indexOf(f.status) < 0) f.status = 'vacant';
+  if (f.status === 'cleaning') f.status = 'cleanWait'; // 청소원 배정은 불러온 뒤 다시 한다
+  delete f.cleanUntil;
+  f.cleanJob = num(f.cleanJob); f.cleanExtAt = num(f.cleanExtAt);
+  f.checkoutAt = num(f.checkoutAt); f.checkinAt = num(f.checkinAt);
   f.rollDay = typeof f.rollDay === 'number' ? f.rollDay : -1;
   f.todayLodging = Number(f.todayLodging) || 0;
   f.hist7 = Array.isArray(f.hist7) ? f.hist7.slice(-CONFIG.HOTEL.HISTORY_DAYS).map(v => (v ? 1 : 0)) : [];
@@ -808,13 +969,20 @@ function performBuild(res) {
 
 function canDemolish(fac) {
   const top = topOf(fac);
-  for (let c = fac.x; c < fac.x + fac.w; c++) {
+  // 지상: 바로 위층 칸이 이 시설에 얹혀 있다(1층 이상만 — B1 위의 1층은 땅이 받친다)
+  if (top >= 1) for (let c = fac.x; c < fac.x + fac.w; c++) {
     if (cellAt(top + 1, c)) return { ok: false, reason: '위층의 받침이 되는 칸이라 철거할 수 없습니다. 위층부터 철거해 주세요.' };
+  }
+  // 지하: 바로 아래 지하층 칸이 이 시설에 매달려 있다
+  if (fac.floor <= 0) for (let c = fac.x; c < fac.x + fac.w; c++) {
+    if (cellAt(fac.floor - 1, c)) return { ok: false, reason: '아래 지하층의 받침이 되는 칸이라 철거할 수 없습니다. 아래 지하층부터 철거해 주세요.' };
   }
   return { ok: true };
 }
 function demolishFacility(fac) {
   const T = FT[fac.type];
+  // 주차장: 주차해 둔 사람의 차 자리를 지운다(그 사람은 거리로 떠난다)
+  if (T.parking) for (const id of fac.slots || []) { const p = id ? R.personMap.get(id) : null; if (p) { p.parkedAt = null; p.parkSlot = -1; } }
   // 입주자(호텔 손님 포함)는 빌딩을 떠난다
   for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
   // 방 안에 있던 다른 사람(매장 손님)은 빌딩 밖으로
@@ -901,11 +1069,12 @@ function extendShaft(id, dir) {
   const row = gridRow(nf, true);
   for (let c = e.x; c < e.x + e.w; c++) row[c] = e.id;
   if (nf > R.maxFloor) R.maxFloor = nf;
+  if (nf < R.minFloor) R.minFloor = nf;
   G.money -= chk.cost;
   invalidateRoutes();
   fixStopsAfterChange(e);
   updateVacancies();
-  toast(`${FT[e.type].name} ${dir > 0 ? '위로' : '아래로'} 1층 늘리기 · ${e.floor}~${topOf(e)}층 (-${fmtMoney(chk.cost)})`);
+  toast(`${FT[e.type].name} ${dir > 0 ? '위로' : '아래로'} 1층 늘리기 · ${floorRange(e.floor, topOf(e))} (-${fmtMoney(chk.cost)})`);
 }
 // 급행은 구간 끝이 바뀌면 서는 층이 바뀐다. 더는 서지 않는 층의 대기자와 그 층에 내리려던 탑승자를 정리한다.
 function fixStopsAfterChange(e) {
@@ -1161,7 +1330,10 @@ const PERSON_ROLES = {
   },
   visitor: { label: '바깥 손님', transient: true, base: () => 'street' },   // 일과는 만들 때 정한다
   guest: { label: '호텔 손님', base: p => (p.checkout ? 'street' : 'home') }, // 일과는 체크인 때 정한다
+  // 관리 직원: 집(home)은 자기 관리 시설. 출퇴근 없이 늘 그 안에 있다가 일이 생기면 현장에 다녀온다(staffAct)
+  staff: { label: '관리 직원', base: () => 'home' },
 };
+const TENANT_ROLES = ['resident', 'worker', 'guest']; // 의료실 회복 효과를 받는 입주자
 function roleOf(p) { return PERSON_ROLES[p.role] || PERSON_ROLES.visitor; }
 function isTransient(p) { return !!roleOf(p).transient; }
 function baseOf(p) { const r = roleOf(p); return r.base ? r.base(p) : 'street'; }
@@ -1177,8 +1349,15 @@ function newPerson(role, fac, slot) {
     stress: 0, restSince: G.time, waitSince: null, stressFrom: null,
     tripWalk: 0, tripUp: 0, tripDown: 0, stairT: 0,
     where: null, seat: -1, stayUntil: null, routine: null, checkout: false,
+    hasCar: Math.random() < carChance(role), parkedAt: null, parkSlot: -1, // 차 여부와 주차 위치
+    collapsed: null, treating: false, job: null, svc: null, stressNote: null,
   };
 }
+function carChance(role) {
+  if (role === 'visitor') return isWeekend(dayIndex(G.time)) ? PK.VISITOR_WEEKEND_CAR : PK.CAR_CHANCE.visitor;
+  return PK.CAR_CHANCE[role] || 0;
+}
+function noteStress(p, text) { p.stressNote = { text, at: G.time }; }
 // steps를 주면 그 일과로(바깥 손님·호텔 손님), 아니면 역할의 일과로. now: 바로 움직이기
 function createPerson(role, fac, slot, steps, now) {
   const p = newPerson(role, fac, slot);
@@ -1273,9 +1452,9 @@ function enterFac(p, fac) {
   const s = occOf(fac.id);
   p.state = 'inside'; p.where = fac.id; p.floor = fac.floor;
   if (fac.id === p.home) p.seat = p.slot;
-  else { // 비어 있는 가장 앞 자리
+  else { // 비어 있는 가장 앞 자리(그 시설이 집인 사람 — 의료실 직원 등 — 은 자기 자리에 있다)
     const used = new Set();
-    for (const id of s) { const q = R.personMap.get(id); if (q && q !== p) used.add(q.seat); }
+    for (const id of s) { const q = R.personMap.get(id); if (q && q !== p && q.home !== fac.id) used.add(q.seat); }
     let k = 0; while (used.has(k)) k++;
     p.seat = k;
   }
@@ -1288,6 +1467,9 @@ function leaveFac(p) {
     if (s) { s.delete(p.id); const f = R.facMap.get(p.where); if (f) f.inside = s.size; }
   }
   p.where = null;
+  // 쓰러진 채 방을 나가게 되면(대피·영업 종료 등) 응급 상황은 끝난다 — 맡은 의료진 일은 updateJobs가 정리한다
+  if (p.collapsed) { setLogResult(p.collapsed.logId, '방을 나가며 회복'); p.collapsed = null; }
+  p.treating = false;
 }
 function spotOf(p, fac) { return fac.id === p.home ? homeSpot(p, fac) : seatPos(fac, p.seat).cx; }
 // 매장 자리 위치: cx(칸), dy(바닥에서 위로 px)
@@ -1310,7 +1492,7 @@ function storeCap(fac) { const S = FT[fac.type].store; return S ? S.capacity : 0
 function seatsLeft(fac) { return storeCap(fac) - (fac.inside || 0) - (fac.incoming || 0); }
 function storeDoorX(fac) { return fac.x + fac.w / 2; }
 function canHeadTo(fac, from) {
-  if (!R.stores.has(fac) || !acceptsNow(fac) || seatsLeft(fac) <= 0) return false;
+  if (!R.stores.has(fac) || !acceptsNow(fac) || seatsLeft(fac) <= 0 || R.fireZone.has(fac.floor)) return false;
   const c = routeCost(from, { floor: fac.floor, x: storeDoorX(fac) });
   return c != null && c <= minutesLeftToEnter(fac);
 }
@@ -1319,7 +1501,7 @@ function pickStore(from, types, exclude) {
   let best = null, bs = Infinity;
   for (const fac of R.stores) {
     if (fac.id === exclude || types.indexOf(fac.type) < 0) continue;
-    if (!acceptsNow(fac) || seatsLeft(fac) <= 0) continue;
+    if (!acceptsNow(fac) || seatsLeft(fac) <= 0 || R.fireZone.has(fac.floor)) continue;
     const c = routeCost(from, { floor: fac.floor, x: storeDoorX(fac) });
     if (c == null || c > minutesLeftToEnter(fac)) continue;
     const s = c * rand(RT.PICK_COST_RAND[0], RT.PICK_COST_RAND[1]) + rand(0, RT.PICK_JITTER_MIN);
@@ -1347,6 +1529,7 @@ function executeStep(p, st) {
     const home = p.home != null ? R.facMap.get(p.home) : null;
     if (home) {
       if (p.state === 'inside' && p.where === home.id) { scheduleNext(p); return; } // 이미 집에 있다
+      if (outOfService(home)) { onStepFail(p, st); return; } // 불나거나 손상된 집·사무실·객실에는 들어갈 수 없다
       goal = { kind: 'home', floor: home.floor, x: homeSpot(p, home) };
     }
   } else if (st.go === 'visit') {
@@ -1365,8 +1548,27 @@ function executeStep(p, st) {
     if (p.state === 'away') { onReachStreet(p, st.stay || 0); return; }
     goal = streetGoal(side, st.stay);
   }
-  const r = findRoute(from, goal);
+  // 화재로 대피 중인 층으로는 가지 않는다
+  if (goal.kind !== 'street' && R.fireZone.has(goal.floor)) { onStepFail(p, st); return; }
+  // 차가 있는 사람: 빌딩에 들어올 때는 갈 수 있는 빈 주차면에서 나타난다
+  let park = null;
+  if (p.state === 'away' && p.hasCar && goal.kind !== 'street') {
+    const pp = pickParking(goal);
+    if (pp.best) { park = pp.best; from = park.from; }
+    else if (pp.any) { // 주차장은 있는데 빈 자리가 없다(또는 닿지 않는다)
+      addStress(p, PK.NO_SPACE_STRESS); noteStress(p, '주차할 곳 없음');
+      G.noParkToday = (G.noParkToday || 0) + 1;
+    }
+  }
+  // 떠날 때는 차를 세워 둔 주차장으로 간다
+  let r = null;
+  if (goal.kind === 'street' && p.state !== 'away') {
+    const pg = parkingExitGoal(p, goal.stay);
+    if (pg) { const r2 = findRoute(from, pg); if (r2.ok) { goal = pg; r = r2; } }
+  }
+  if (!r) r = findRoute(from, goal);
   if (!r.ok) { onStepFail(p, st); return; }
+  if (park) occupyParking(p, park.pk, park.i);
   if (p.state === 'inside') leaveFac(p);
   else if (p.state === 'away') p.dirX = -side;
   else { detachFromElevators(p); R.active.delete(p); }
@@ -1383,6 +1585,7 @@ function onStepFail(p, st) {
   sendOutside(p); // 매장 안·이동 중에 길이 없으면 빌딩 밖으로
 }
 function onReachStreet(p, stay) {
+  releaseParking(p); // 차를 타고 떠났거나 거리로 나갔다 — 주차면을 비운다
   p.state = 'away'; p.floor = 1; p.restSince = G.time;
   if (isTransient(p)) { removePerson(p); return; }
   if (p.role === 'guest' && p.checkout) { guestCheckedOut(p); return; }
@@ -1417,7 +1620,7 @@ function processEvents() {
     const ev = h.pop();
     const p = R.personMap.get(ev.id);
     if (!p || p.nextAt !== ev.at) continue;                 // 오래된 예약
-    if (p.state !== 'away' && p.state !== 'inside') continue;
+    if (p.state !== 'away' && p.state !== 'inside' && p.state !== 'working') continue;
     personAct(p);
   }
 }
@@ -1427,13 +1630,18 @@ function processEvents() {
 function curStress(p) {
   let s = p.stress || 0;
   if ((p.state === 'inside' || p.state === 'away') && p.restSince != null) {
-    s -= Math.max(0, G.time - p.restSince) / 60 * SC.REST_PER_HOUR;
+    s -= Math.max(0, G.time - p.restSince) / 60 * restRate(p);
   } else if (p.state === 'waiting' && p.waitSince != null) {
     let from = p.waitSince + SC.WAIT_GRACE_MIN;
     if (p.stressFrom != null && p.stressFrom > from) from = p.stressFrom;
     s += Math.max(0, G.time - from) * SC.WAIT_PER_MIN;
   }
   return clamp(s, 0, SC.MAX);
+}
+// 시간당 줄어드는 양: 의료실 관할 안의 입주자는 방 안에서 MEDICAL_REST_MULT배
+function restRate(p) {
+  if (p.state === 'inside' && TENANT_ROLES.indexOf(p.role) >= 0 && covered('medical', p.floor)) return SC.REST_PER_HOUR * CONFIG.MEDICAL_REST_MULT;
+  return SC.REST_PER_HOUR;
 }
 function addStress(p, v) { p.stress = clamp((p.stress || 0) + v, 0, SC.MAX); }
 function commitRest(p) { p.stress = curStress(p); p.restSince = G.time; }
@@ -1448,9 +1656,18 @@ function facStress(fac) {
 // 예약한 시각이 된 방 안·빌딩 밖 사람: 머무는 중이면 다시 예약, 다음 일과 시각이면 실행
 function personAct(p) {
   if (p.home != null && !R.facMap.get(p.home)) { removePerson(p); return; } // 집·사무실·객실이 사라짐
+  if (p.role === 'staff') { staffAct(p); return; }
   commitRest(p); // 머문 시간만큼 스트레스를 한 번에 줄인다
+  if (p.collapsed) { // 쓰러진 사람: 의료진이나 구급차를 기다린다
+    const c = p.collapsed;
+    if (c.ambAt != null && G.time >= c.ambAt - 1e-6) { ambulanceTake(p); return; }
+    if (c.ambAt == null && !findJob(c.job)) { c.job = null; dispatchMedic(p); return; }
+    schedule(p, c.ambAt != null ? c.ambAt : G.time + 30);
+    return;
+  }
   if (p.stayUntil != null && p.stayUntil > G.time + 1e-6) { schedule(p, p.stayUntil); return; }
   p.stayUntil = null;
+  if (p.treating) { p.treating = false; p.stress = 0; p.restSince = G.time; } // 의료실에서 다 쉬었다
   const st = pendingStep(p);
   if (stepDue(st) > G.time + 1e-6) { schedule(p, st.dueAt); return; }
   p.routine.i++;
@@ -1497,9 +1714,13 @@ function arrive(p) {
   const goal = p.goal; p.route = null; p.seg = 0;
   releaseGoal(p); p.goal = null;
   p.restSince = G.time;
+  if (goal && goal.kind === 'job') { staffArrive(p, goal.job); return; }
+  if (goal && goal.kind === 'clinic') { clinicArrive(p, goal); return; }
   if (goal && goal.kind === 'home') {
     const fac = p.home != null ? R.facMap.get(p.home) : null;
     if (!fac) { removePerson(p); return; }
+    if (p.role === 'staff') { enterFac(p, fac); return; } // 관리 직원은 일과 없이 자리에서 기다린다
+    if (outOfService(fac)) { p.goal = goal; sendOutside(p); return; } // 불나거나 손상되어 들어갈 수 없다 — 조금 뒤 다시
     enterFac(p, fac);
     if (FT[fac.type].hotel) fac.guestStayed = true;
     scheduleNext(p);
@@ -1574,11 +1795,13 @@ function detachFromElevators(p) {
 }
 function sendOutside(p) { // 빌딩 밖으로 내보낸다(집은 그대로). 바깥 손님은 목록에서 지운다
   if (p.state === 'gone') return;
+  if (p.role === 'staff') { staffTeleportHome(p); return; } // 관리 직원은 빌딩 밖으로 나가지 않고 자기 시설로 돌아간다
   detachFromElevators(p);
   R.active.delete(p);
   const goal = p.goal;
   releaseGoal(p);
   leaveFac(p);
+  releaseParking(p);
   p.state = 'away'; p.route = null; p.seg = 0; p.goal = null; p.floor = 1; p.x = streetX(-1);
   p.restSince = G.time; p.stairT = 0; p.stayUntil = null;
   if (isTransient(p)) { removePerson(p); return; }
@@ -1589,10 +1812,12 @@ function sendOutside(p) { // 빌딩 밖으로 내보낸다(집은 그대로). �
 }
 function removePerson(p) { // 빌딩에서 완전히 떠난다
   if (p.state === 'gone') return;
+  if (p.job != null) { const job = findJob(p.job); if (job && job.staff === p.id) unassignJob(job); p.job = null; }
   detachFromElevators(p);
   R.active.delete(p);
   releaseGoal(p);
   leaveFac(p);
+  releaseParking(p);
   const fac = p.home != null ? R.facMap.get(p.home) : null;
   if (fac && fac.tenants) { const i = fac.tenants.indexOf(p.id); if (i >= 0) fac.tenants.splice(i, 1); }
   if (isTransient(p) && R.personMap.has(p.id)) R.visitorCount = Math.max(0, R.visitorCount - 1);
@@ -1660,7 +1885,9 @@ function chooseDir(e, c, f) {
   if (c.riders.length) return 0;
   const call = pickCall(e, c, f);
   if (call) { c.target = call; return Math.sign(call.f - f); }
-  if (isMorningPeak() && f > e.floor) { c.target = { f: e.floor, d: 0, home: true }; return -1; }
+  // 평일 아침에 할 일 없는 칸은 1층(1층에 서지 않는 승강로는 맨 아래층)으로 돌아간다
+  const hf = stopsAt(e, 1) ? 1 : e.floor;
+  if (isMorningPeak() && f !== hf) { c.target = { f: hf, d: 0, home: true }; return Math.sign(hf - f); }
   return 0;
 }
 function boardStats(e, p) {
@@ -1783,28 +2010,35 @@ function tick(dt) {
 function onGameHour() { saveGame(); }
 
 function onGameMinute() {
+  updateFires();
   updateStores();
   hotelUpdate();
+  incidentTimers();
+  updateJobs();
   spawnVisitors();
   visitorGiveUp();
 }
 
-// 0시 정산 항목: 임대료·관리비·매장 매출(그날 손님 수 × 1인 매출) / 엘리베이터 운영비
-function dailyTotals() {
-  const items = { rent: 0, condoFee: 0, storeSales: 0, elevator: 0 };
+// 0시 정산 항목: 임대료·관리비·매장 매출(그날 손님 수 × 1인 매출, 도난이 있던 날은 절반)
+//               / 엘리베이터·관리 시설·주차장 운영비. 불나거나 손상된 시설은 수입이 없다.
+function dailyTotals(day) {
+  if (day == null) day = dayIndex(G.time);
+  const items = { rent: 0, condoFee: 0, storeSales: 0, elevator: 0, mgmt: 0, parking: 0 };
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
-    if (T.dailyIncome && fac.status === 'occupied') items[T.incomeKey || 'rent'] += T.dailyIncome;
-    if (T.store && fac.status === 'occupied') items.storeSales += (fac.todayCustomers || 0) * T.store.spend;
+    if (T.dailyIncome && fac.status === 'occupied' && !outOfService(fac)) items[T.incomeKey || 'rent'] += T.dailyIncome;
+    if (T.store && fac.status === 'occupied') items.storeSales += (fac.todayCustomers || 0) * T.store.spend * (fac.theftDay === day ? INC.THEFT_RATE : 1);
     const ex = facDailyExpense(fac);
     if (ex) items[T.expenseKey || 'elevator'] += ex;
   }
-  return { income: items.rent + items.condoFee + items.storeSales, expense: items.elevator, items };
+  let income = 0, expense = 0;
+  for (const it of LEDGER_ITEMS) { const v = items[it.key]; if (v == null) continue; if (it.out) expense += v; else income += v; }
+  return { income, expense, items };
 }
 function facDailyExpense(fac) { const T = FT[fac.type]; return T.dailyExpenseFor ? T.dailyExpenseFor(fac) : (T.dailyExpense || 0); }
 function addLedger(key, v) { if (!G.ledger) G.ledger = newLedger(); G.ledger[key] = (Number(G.ledger[key]) || 0) + v; }
 function settleDay(d) {
-  const t = dailyTotals();
+  const t = dailyTotals(d);
   G.money += t.income - t.expense;
   for (const k in t.items) addLedger(k, t.items[k]);
   // 그날 받은 입주금·숙박비까지 합친 하루 내역
@@ -1815,10 +2049,12 @@ function settleDay(d) {
   const net = sums.income - sums.expense;
   const notes = [];
   const SL = CONFIG.STORE_LEAVE;
+  G.noParkToday = 0;
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
     if (T.isElevator) fac.stats = newWaitStats();
     if (T.isStair) fac.usesToday = 0;
+    if (T.parking) { fac.usesToday = 0; fac.feeToday = 0; }
     if (T.hotel) {
       fac.hist7 = (fac.hist7 || []).concat([fac.status === 'occupied' ? 1 : 0]).slice(-CONFIG.HOTEL.HISTORY_DAYS);
       fac.todayLodging = 0;
@@ -1828,22 +2064,29 @@ function settleDay(d) {
       if (fac.status === 'occupied') {
         const n = fac.todayCustomers || 0;
         fac.hist = (fac.hist || []).concat([n]).slice(-3);
-        if (fac.movedInDay !== d) { // 입점한 날은 세지 않는다
+        // 입점한 날, 사건(위생 문제 휴업·화재·손상)으로 문을 닫은 날은 세지 않는다
+        const incidentClosed = (fac.closedUntil != null && fac.closedUntil > d * 1440) || outOfService(fac);
+        if (fac.movedInDay !== d && !incidentClosed) {
           if (n < T.store.minDaily) fac.lowDays = (fac.lowDays || 0) + 1; else fac.lowDays = 0;
-          if (fac.lowDays >= SL.LEAVE_DAYS) { storeLeave(fac); notes.push(`${fac.floor}층 ${T.name} 업체 이탈 — ${SC.RELET_DAYS}일 뒤 재입점`); }
-          else if (fac.lowDays === SL.WARN_DAYS) notes.push(`⚠ ${fac.floor}층 ${T.name} 손님 부족 — 내일 문 닫을 수 있음`);
+          if (fac.lowDays >= SL.LEAVE_DAYS) { storeLeave(fac); notes.push(`${floorLabel(fac.floor)} ${T.name} 업체 이탈 — ${SC.RELET_DAYS}일 뒤 재입점`); }
+          else if (fac.lowDays === SL.WARN_DAYS) notes.push(`⚠ ${floorLabel(fac.floor)} ${T.name} 손님 부족 — 내일 문 닫을 수 있음`);
         }
       }
       fac.todayCustomers = 0;
     }
-    // 불만 일수와 퇴거
-    if (!T.tenancy || fac.status !== 'occupied') continue;
-    if (facStress(fac) >= SC.UNHAPPY_AT) fac.unhappyDays = (fac.unhappyDays || 0) + 1; else fac.unhappyDays = 0;
-    if (fac.unhappyDays >= SC.EVICT_DAYS) { evictFacility(fac); notes.push(`${fac.floor}층 ${T.name} 퇴거 — ${SC.RELET_DAYS}일 뒤 재임대`); }
-    else if (fac.unhappyDays === SC.WARN_DAYS) notes.push(`⚠ ${fac.floor}층 ${T.name} 불만 — 내일 퇴거할 수 있음`);
+    // 불만 일수와 퇴거(불나거나 손상된 시설은 입주자가 들어갈 수 없으니 세지 않는다)
+    if (!T.tenancy || fac.status !== 'occupied' || outOfService(fac)) continue;
+    if (facStress(fac) >= SC.UNHAPPY_AT) fac.unhappyDays = (fac.unhappyDays || 0) + 1;
+    else if (!fac.ambulanceDay || fac.ambulanceDay !== d) fac.unhappyDays = 0; // 구급차로 오른 불만 일수는 그날 지우지 않는다
+    if (fac.unhappyDays >= SC.EVICT_DAYS) { evictFacility(fac); notes.push(`${floorLabel(fac.floor)} ${T.name} 퇴거 — ${SC.RELET_DAYS}일 뒤 재임대`); }
+    else if (fac.unhappyDays === SC.WARN_DAYS) notes.push(`⚠ ${floorLabel(fac.floor)} ${T.name} 불만 — 내일 퇴거할 수 있음`);
   }
+  // 새 날의 사건(화재 예약·위생 문제·도난 예약)
+  for (const s of rollDailyIncidents(d + 1)) notes.push(s);
   const lines = [`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`,
-    `매장 매출 +${fmtMoney(L.storeSales || 0)} · 숙박비 +${fmtMoney(L.lodging || 0)}`];
+    `매장 매출 +${fmtMoney(L.storeSales || 0)} · 숙박비 +${fmtMoney(L.lodging || 0)} · 주차 요금 +${fmtMoney(L.parkFee || 0)}`,
+    `관리 시설 운영비 -${fmtMoney(L.mgmt || 0)} · 주차장 운영비 -${fmtMoney(L.parking || 0)}`,
+    `외부 청소비 -${fmtMoney(L.extClean || 0)} · 소방·수리비 -${fmtMoney(L.repair || 0)}`];
   const MAXN = 4;
   for (let i = 0; i < notes.length && i < MAXN; i++) lines.push(notes[i]);
   if (notes.length > MAXN) lines.push(`외 ${notes.length - MAXN}곳`);
@@ -1861,6 +2104,12 @@ function reletReason(fac) { return `퇴거 후 재임대 대기(${Math.max(1, Ma
 function updateVacancies() {
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
+    if (!(T.tenancy || T.store || T.hotel)) continue;
+    // 불나거나 손상된 시설: 수리할 때까지 새 입주자·손님을 받지 않는다
+    if (outOfService(fac)) {
+      if (fac.status === 'vacant') { fac.moveInAt = null; fac.reason = fac.fire != null ? '화재' : '손상 — 수리 필요'; }
+      continue;
+    }
     // 호텔 객실과 영업 중인 매장: 거리에서 갈 수 있는지만 확인(못 가면 손님이 오지 않는다)
     if (T.hotel || (T.store && fac.status === 'occupied')) {
       const r = findRoute(streetEntry(), { floor: fac.floor, x: fac.x + fac.w / 2 }, null, true);
@@ -1886,7 +2135,7 @@ function moveIn(fac) {
     fac.lowDays = 0; fac.todayCustomers = 0; fac.movedInDay = dayIndex(G.time); fac.evicted = false;
     fac.spawnLeft = 0; fac.spawnAcc = 0;
     R.storePrev.set(fac.id, storeState(fac));
-    toast(`${fac.floor}층 ${T.name} 업체 입점`, 'good');
+    toast(`${floorLabel(fac.floor)} ${T.name} 업체 입점`, 'good');
     return;
   }
   const n = randInt(tn.min, tn.max);
@@ -1894,7 +2143,7 @@ function moveIn(fac) {
   const fee = tn.moveInFee ? Math.round(tn.moveInFee * (fac.evicted ? SC.EVICTED_MOVE_IN_RATE : 1)) : 0;
   if (fee) { G.money += fee; addLedger('moveIn', fee); }
   fac.evicted = false; fac.unhappyDays = 0;
-  toast(`${fac.floor}층 ${T.name} 입주${fee ? ' (+' + fmtMoney(fee) + ')' : ''}`, 'good');
+  toast(`${floorLabel(fac.floor)} ${T.name} 입주${fee ? ' (+' + fmtMoney(fee) + ')' : ''}`, 'good');
 }
 
 /* =====================================================================
@@ -1902,6 +2151,8 @@ function moveIn(fac) {
  * ===================================================================== */
 function storeState(fac) {
   if (fac.status !== 'occupied') return 'closed';
+  if (fac.fire != null || fac.damagedAt != null) return 'closed';                 // 화재·손상
+  if (fac.closedUntil != null && G.time < fac.closedUntil) return 'closed';       // 위생 문제로 휴업
   const S = FT[fac.type].store; if (!S) return 'closed';
   const m = minuteOfDay(G.time);
   if (S.shows) {
@@ -1968,6 +2219,8 @@ function storeLeave(fac) {
 function floorFactor(f) {
   const V = CONFIG.VISITOR, F = V.FLOOR_FACTOR;
   if (f === 1) return F.ground;
+  if (f === 0) return F.b1;   // 지하 상가
+  if (f < 0) return 0;        // B2 아래에는 매장이 없다
   if (isSkyLobbyFloor(f)) return F.sky;
   if (f <= V.LOW_MAX_FLOOR) return F.low;
   return F.high;
@@ -2013,23 +2266,27 @@ function visitorGiveUp() {
     detachFromElevators(p);
     releaseGoal(p); p.goal = null; p.route = null; p.seg = 0;
     p.state = 'walking';
-    const goal = streetGoal(p.x < GW / 2 ? -1 : 1, 0);
-    const r = p.floor === 1 ? findRoute({ floor: 1, x: p.x }, goal) : { ok: false };
+    let goal = streetGoal(p.x < GW / 2 ? -1 : 1, 0), r = { ok: false };
+    const pg = parkingExitGoal(p, 0); // 차를 세워 둔 손님은 주차장으로 돌아간다
+    if (pg) { r = findRoute({ floor: p.floor, x: p.x }, pg); if (r.ok) goal = pg; }
+    if (!r.ok && p.floor === 1) r = findRoute({ floor: 1, x: p.x }, goal);
     if (r.ok) { R.active.delete(p); beginRoute(p, r.segs, goal); }
     else sendOutside(p);
   }
 }
 
 /* =====================================================================
- * 호텔 — 객실: 'vacant'(빈방) → 'occupied'(투숙 중) → 'cleaning'(청소 중) → 'vacant'
+ * 호텔 — 객실: 'vacant'(빈방) → 'occupied'(투숙 중) → 'cleanWait'(청소 대기) → 'cleaning'(청소원이 청소 중) → 'vacant'
+ *  관할 청소실이 있으면 청소원이 와서 CLEAN_WORK_MIN분 청소, 없으면 외부 업체가 OUTSIDE_CLEAN_DELAY_MIN분 뒤 청소(비용)
  * ===================================================================== */
 function hotelUpdate() {
   const HC = CONFIG.HOTEL, now = G.time, d = dayIndex(now), m = now - d * 1440;
   for (const room of R.hotels) {
-    if (room.status === 'cleaning' && now >= (room.cleanUntil || 0)) { room.status = 'vacant'; room.cleanUntil = null; }
     if (room.status === 'occupied' && !room.tenants.length) { // 손님이 모두 사라졌다(안전장치)
-      room.status = 'cleaning'; room.cleanUntil = now + HC.CLEAN_MIN; room.checkoutAt = null; room.groupStress = [];
+      room.status = 'cleanWait'; room.checkoutAt = null; room.groupStress = [];
     }
+    if (room.status === 'cleanWait' || room.status === 'cleaning') { updateRoomCleaning(room); continue; }
+    if (outOfService(room)) continue;
     if (room.status !== 'vacant' || m < HC.CHECKIN_FROM || m >= HC.CHECKIN_TO) continue;
     if (room.rollDay !== d) { // 하루 한 번, 손님이 올지 정한다
       room.rollDay = d;
@@ -2038,6 +2295,24 @@ function hotelUpdate() {
     }
     if (room.checkinAt != null && now >= room.checkinAt && !room.reason) hotelCheckIn(room);
   }
+}
+function updateRoomCleaning(room) {
+  if (outOfService(room)) return; // 불나거나 손상된 객실은 수리한 뒤에 청소한다
+  if (room.cleanJob != null && findJob(room.cleanJob)) return; // 청소원이 맡았다
+  room.cleanJob = null;
+  if (room.status === 'cleaning') room.status = 'cleanWait';
+  if (room.cleanExtAt != null) { // 외부 업체에 맡겼다
+    if (G.time >= room.cleanExtAt) {
+      const cost = CONFIG.HOTEL.OUTSIDE_CLEAN_COST;
+      G.money -= cost; addLedger('extClean', cost);
+      room.status = 'vacant'; room.cleanExtAt = null;
+    }
+    return;
+  }
+  if (covered('janitor', room.floor)) {
+    const j = newJob('clean', 'janitor', room.id, room.floor, room.x + room.w / 2);
+    room.cleanJob = j.id;
+  } else room.cleanExtAt = G.time + CONFIG.HOTEL.OUTSIDE_CLEAN_DELAY_MIN;
 }
 function hotelCheckIn(room) {
   const H = FT[room.type].hotel, HC = CONFIG.HOTEL, now = G.time, d = dayIndex(now), b = d * 1440;
@@ -2073,8 +2348,606 @@ function finalizeCheckout(room) {
     room.todayLodging = (room.todayLodging || 0) + fee;
   }
   room.lastStay = { fee, avg: Math.round(avg), half: half && room.guestStayed };
-  room.status = 'cleaning'; room.cleanUntil = G.time + HC.CLEAN_MIN;
+  room.status = 'cleanWait'; room.cleanJob = null; room.cleanExtAt = null;
   room.checkoutAt = null; room.groupStress = []; room.guestStayed = false;
+  updateRoomCleaning(room);
+}
+
+/* =====================================================================
+ * 관할 — 관리 시설(보안실·의료실·청소실)이 있는 층의 위아래 SERVICE_RANGE개 층.
+ *  불나거나 손상된 관리 시설은 관할하지 않는다.
+ * ===================================================================== */
+function outOfService(fac) { return !!fac && (fac.fire != null || fac.damagedAt != null); }
+function isFlammable(T) { return !!T && !T.noFire; }
+function serviceRange(fac) {
+  const n = CONFIG.SERVICE_RANGE;
+  return { lo: Math.max(CONFIG.MIN_FLOOR, fac.floor - n), hi: Math.min(CONFIG.MAX_FLOOR, topOf(fac) + n) };
+}
+function invalidateCoverage() { R.cover = null; }
+function rebuildCoverage() {
+  const cov = {};
+  for (const k of Object.keys(CONFIG.SERVICES)) cov[k] = new Set();
+  for (const fac of R.services) {
+    if (outOfService(fac) || !cov[fac.type]) continue;
+    const r = serviceRange(fac);
+    for (let f = r.lo; f <= r.hi; f++) cov[fac.type].add(f);
+  }
+  R.cover = cov;
+}
+function covered(svc, f) {
+  if (!R.cover) rebuildCoverage();
+  const s = R.cover[svc];
+  return !!s && s.has(f);
+}
+function coverText(f) {
+  const mark = k => (covered(k, f) ? '○' : '×');
+  return `보안 ${mark('security')} · 의료 ${mark('medical')} · 청소 ${mark('janitor')}`;
+}
+
+/* =====================================================================
+ * 주차장 — fac.slots: 주차면마다 주차한 사람 id(0 = 빈 자리), p.parkedAt/parkSlot: 세워 둔 곳
+ *  차가 있는 사람은 들어올 때 빈 주차면에서 나타나고, 떠날 때 그 자리로 돌아가 사라진다.
+ * ===================================================================== */
+function parkSpotX(pk, i) { return pk.x + (i + 0.5) * pk.w / PK.SPACES; }
+function parkedCount(pk) { let n = 0; for (const id of pk.slots || []) if (id) n++; return n; }
+function releaseParking(p) {
+  if (p.parkedAt != null) {
+    const pk = R.facMap.get(p.parkedAt);
+    if (pk && Array.isArray(pk.slots)) { const i = pk.slots.indexOf(p.id); if (i >= 0) pk.slots[i] = 0; }
+  }
+  p.parkedAt = null; p.parkSlot = -1;
+}
+// 빈 주차면이 있고 목적지까지 갈 수 있는 주차장 가운데 가장 가까운 곳. any: 주차장이 하나라도 있는가
+function pickParking(goal) {
+  let best = null, bc = Infinity, any = false;
+  for (const pk of R.parkings) {
+    any = true;
+    const i = pk.slots.indexOf(0); if (i < 0) continue;
+    const from = { floor: pk.floor, x: parkSpotX(pk, i) };
+    const c = routeCost(from, goal);
+    if (c != null && c < bc) { bc = c; best = { pk, i, from }; }
+  }
+  return { best, any };
+}
+function occupyParking(p, pk, i) {
+  if (pk.slots[i]) { const j = pk.slots.indexOf(0); if (j < 0) return; i = j; }
+  pk.slots[i] = p.id; p.parkedAt = pk.id; p.parkSlot = i;
+  pk.usesToday = (pk.usesToday || 0) + 1;
+  if (p.role === 'visitor') { // 바깥 손님 주차 요금
+    G.money += PK.FEE; addLedger('parkFee', PK.FEE);
+    pk.feeToday = (pk.feeToday || 0) + PK.FEE;
+  }
+}
+// 떠날 때 갈 곳: 차를 세워 둔 주차면(없으면 null — 거리로)
+function parkingExitGoal(p, stay) {
+  if (p.parkedAt == null) return null;
+  const pk = R.facMap.get(p.parkedAt);
+  if (!pk || !FT[pk.type].parking || !pk.slots || pk.slots[p.parkSlot] !== p.id) { releaseParking(p); return null; }
+  return { kind: 'street', floor: pk.floor, x: parkSpotX(pk, p.parkSlot), stay: stay || 0, park: pk.id };
+}
+
+/* =====================================================================
+ * 관리 직원과 일 — G.jobs: [{ id, kind:'clean'|'fire'|'medic', svc, target, floor, x,
+ *                               staff, state:'open'|'enroute'|'working', until, createdAt, noRouteSince }]
+ *  직원(role 'staff')은 집인 관리 시설 안에서 기다리다 관할 층에 일이 생기면 걸어서·엘리베이터·계단으로 간다.
+ *  남는 직원이 없으면 일은 순서를 기다리고, 관할 시설이 사라지면 외부(업체·소방대·구급차)로 넘긴다.
+ * ===================================================================== */
+const JOB_SVC = { clean: 'janitor', fire: 'security', medic: 'medical' };
+function findJob(id) { if (id == null || !G || !G.jobs) return null; for (const j of G.jobs) if (j.id === id) return j; return null; }
+function newJob(kind, svc, target, floor, x) {
+  const job = { id: G.nextId++, kind, svc, target, floor, x, staff: null, state: 'open', until: null, createdAt: G.time, noRouteSince: null };
+  G.jobs.push(job);
+  return job;
+}
+function unassignJob(job) {
+  job.staff = null; job.state = 'open'; job.until = null;
+  if (job.kind === 'clean') { const room = R.facMap.get(job.target); if (room && room.status === 'cleaning') room.status = 'cleanWait'; }
+  if (job.kind === 'fire') { const inc = findFire(job.target); if (inc) inc.guardOnSite = false; }
+}
+function removeJob(job) {
+  const i = G.jobs.indexOf(job); if (i >= 0) G.jobs.splice(i, 1);
+  // 대상 쪽에 남은 일 표시를 지운다(청소 중이던 객실은 청소 대기로)
+  if (job.kind === 'clean') {
+    const room = R.facMap.get(job.target);
+    if (room && room.cleanJob === job.id) { room.cleanJob = null; if (room.status === 'cleaning') room.status = 'cleanWait'; }
+  } else if (job.kind === 'fire') {
+    const inc = findFire(job.target);
+    if (inc && inc.job === job.id) { inc.job = null; inc.guardOnSite = false; }
+  } else if (job.kind === 'medic') {
+    const pt = R.personMap.get(job.target);
+    if (pt && pt.collapsed && pt.collapsed.job === job.id) pt.collapsed.job = null;
+  }
+  const s = job.staff != null ? R.personMap.get(job.staff) : null;
+  job.staff = null;
+  if (s && s.job === job.id) { s.job = null; staffReturn(s); }
+}
+// 관할 직원이 할 수 없게 된 일: 청소는 외부 업체, 화재는 소방대, 응급 환자는 구급차
+function fallbackJob(job) {
+  if (job.kind === 'clean') {
+    const room = R.facMap.get(job.target);
+    if (room && room.cleanJob === job.id) {
+      room.cleanJob = null; if (room.status === 'cleaning') room.status = 'cleanWait';
+      room.cleanExtAt = G.time + CONFIG.HOTEL.OUTSIDE_CLEAN_DELAY_MIN;
+    }
+  } else if (job.kind === 'fire') {
+    const inc = findFire(job.target);
+    if (inc && inc.job === job.id) { inc.job = null; callFireDept(inc); }
+  } else if (job.kind === 'medic') {
+    const pt = R.personMap.get(job.target);
+    if (pt && pt.collapsed && pt.collapsed.job === job.id) { pt.collapsed.job = null; callAmbulance(pt); }
+  }
+  removeJob(job);
+}
+function jobValid(job) {
+  if (job.kind === 'clean') {
+    const room = R.facMap.get(job.target);
+    return !!room && R.hotels.has(room) && room.cleanJob === job.id && (room.status === 'cleanWait' || room.status === 'cleaning') && !outOfService(room);
+  }
+  if (job.kind === 'fire') { const inc = findFire(job.target); return !!inc && inc.job === job.id && inc.mode === 'guard'; }
+  if (job.kind === 'medic') { const pt = R.personMap.get(job.target); return !!pt && !!pt.collapsed && pt.collapsed.job === job.id && pt.state === 'inside'; }
+  return false;
+}
+function idleStaffOf(fac) {
+  for (const id of fac.tenants) {
+    const p = R.personMap.get(id);
+    if (p && p.role === 'staff' && p.job == null && p.state === 'inside' && p.where === fac.id) return p;
+  }
+  return null;
+}
+function updateJobs() {
+  // 1) 대상이 사라졌거나 맡은 직원이 사라진 일을 정리한다
+  for (const job of G.jobs.slice()) {
+    if (!jobValid(job)) { removeJob(job); continue; }
+    if (job.staff != null) { const s = R.personMap.get(job.staff); if (!s || s.job !== job.id) unassignJob(job); }
+  }
+  // 2) 아직 맡은 사람이 없는 일에 관할 시설의 남는 직원을 보낸다(가장 가까운 사람)
+  for (const job of G.jobs.slice()) {
+    if (job.staff != null || G.jobs.indexOf(job) < 0) continue;
+    if (job.kind === 'fire') { const loc = fireLocation(findFire(job.target)); if (loc) { job.floor = loc.floor; job.x = loc.x; } }
+    let best = null, bc = Infinity, sawIdle = false;
+    for (const fac of R.services) {
+      if (fac.type !== job.svc || outOfService(fac)) continue;
+      const r0 = serviceRange(fac);
+      if (job.floor < r0.lo || job.floor > r0.hi) continue;
+      const s = idleStaffOf(fac); if (!s) continue;
+      sawIdle = true;
+      const from = { floor: fac.floor, x: homeSpot(s, fac) };
+      const r = findRoute(from, { floor: job.floor, x: job.x });
+      if (r.ok && r.cost < bc) { bc = r.cost; best = { s, r, from }; }
+    }
+    if (best) { dispatchStaff(best.s, job, best.r, best.from); continue; }
+    if (!covered(job.svc, job.floor)) { fallbackJob(job); continue; } // 관할 시설이 없어졌다
+    if (sawIdle) { // 남는 직원은 있는데 현장까지 길이 없다
+      if (job.noRouteSince == null) job.noRouteSince = G.time;
+      else if (G.time - job.noRouteSince >= CONFIG.JOB_NO_ROUTE_FALLBACK_MIN) fallbackJob(job);
+    } else job.noRouteSince = null; // 모두 다른 일을 하는 중 — 순서를 기다린다
+  }
+}
+function dispatchStaff(s, job, r, from) {
+  job.staff = s.id; job.state = 'enroute'; job.noRouteSince = null;
+  s.job = job.id;
+  commitRest(s); leaveFac(s);
+  s.floor = from.floor; s.x = from.x; s.stayUntil = null;
+  beginRoute(s, r.segs, { kind: 'job', job: job.id, floor: job.floor, x: job.x });
+}
+function createStaff(fac, slot) {
+  const p = newPerson('staff', fac, slot);
+  p.hasCar = false; p.svc = fac.type; p.routine = null;
+  R.personMap.set(p.id, p);
+  fac.tenants.push(p.id);
+  enterFac(p, fac);
+  return p;
+}
+function staffArrive(p, jobId) {
+  const job = findJob(jobId);
+  if (!job || job.staff !== p.id) { p.job = null; staffReturn(p); return; }
+  p.state = 'working'; job.state = 'working';
+  if (job.kind === 'clean') {
+    const room = R.facMap.get(job.target);
+    if (room) room.status = 'cleaning';
+    job.until = G.time + CONFIG.HOTEL.CLEAN_WORK_MIN;
+    schedule(p, job.until);
+  } else if (job.kind === 'fire') {
+    const inc = findFire(job.target); if (inc) inc.guardOnSite = true;
+    job.until = G.time + INC.FIRE_EXTINGUISH_MIN;
+    schedule(p, job.until);
+  } else if (job.kind === 'medic') {
+    pickupPatient(job, p);
+    removeJob(job); // 의료진은 환자와 함께 의료실로 돌아간다
+  } else removeJob(job);
+}
+// 예약한 시각이 된 관리 직원
+function staffAct(p) {
+  if (p.state === 'working') {
+    const job = findJob(p.job);
+    if (!job || job.staff !== p.id) { p.job = null; staffReturn(p); return; }
+    if (job.until != null && G.time < job.until - 1e-6) { schedule(p, job.until); return; }
+    if (job.kind === 'clean') {
+      const room = R.facMap.get(job.target);
+      if (room && room.cleanJob === job.id) { room.status = 'vacant'; room.cleanJob = null; room.cleanExtAt = null; }
+      removeJob(job);
+    } else if (job.kind === 'fire') {
+      const inc = findFire(job.target);
+      if (!inc) { removeJob(job); return; }
+      extinguishNext(inc);
+      if (fireFacs(inc).length) { job.until = G.time + INC.FIRE_EXTINGUISH_MIN; schedule(p, job.until); }
+      else endFire(inc, 'guard');
+    } else removeJob(job);
+    return;
+  }
+  if (p.state === 'inside') { if (p.where !== p.home) staffReturn(p); return; }
+  if (p.state === 'away') staffTeleportHome(p);
+}
+// 일을 마치고(또는 일이 없어져) 자기 시설로 걸어서 돌아간다
+function staffReturn(p) {
+  p.job = null;
+  const home = p.home != null ? R.facMap.get(p.home) : null;
+  if (!home) { removePerson(p); return; }
+  if (p.state === 'inside' && p.where === home.id) return;
+  const goal = { kind: 'home', floor: home.floor, x: homeSpot(p, home) };
+  if (p.state === 'riding' || p.state === 'climbing') { // 내린 뒤에 길을 다시 찾는다
+    if (!Array.isArray(p.route)) { staffTeleportHome(p); return; }
+    releaseGoal(p); p.goal = goal;
+    p.route = p.route.slice(0, p.seg + 1).concat([{ t: 'reroute' }]);
+    return;
+  }
+  let from;
+  if (p.state === 'inside') { const at = R.facMap.get(p.where); from = at ? { floor: at.floor, x: spotOf(p, at) } : null; }
+  else from = { floor: p.floor, x: p.x };
+  const r = from ? findRoute(from, goal) : { ok: false };
+  if (!r.ok) { staffTeleportHome(p); return; }
+  if (p.state === 'inside') leaveFac(p); else { detachFromElevators(p); R.active.delete(p); }
+  p.floor = from.floor; p.x = from.x;
+  beginRoute(p, r.segs, goal);
+}
+// 길이 끊겼을 때: 맡은 일을 내려놓고 바로 자기 시설 안으로
+function staffTeleportHome(p) {
+  const job = findJob(p.job);
+  if (job && job.staff === p.id) unassignJob(job);
+  p.job = null;
+  detachFromElevators(p); R.active.delete(p); releaseGoal(p); leaveFac(p);
+  p.route = null; p.seg = 0; p.goal = null; p.stairT = 0; p.stayUntil = null;
+  const home = p.home != null ? R.facMap.get(p.home) : null;
+  if (!home) { removePerson(p); return; }
+  enterFac(p, home);
+}
+
+/* =====================================================================
+ * 화재 — G.fires: [{ id, floor(처음 난 층), startedAt, mode:'guard'|'dept', deptAt, job, facs:[타는 시설 id], burnt, logId }]
+ *  시설: fac.fire = 화재 id, fireNextSide/fireNextUp = 다음에 옆·위로 번질 시각, damagedAt = 손상된 시각
+ * ===================================================================== */
+function findFire(id) { if (id == null || !G || !G.fires) return null; for (const f of G.fires) if (f.id === id) return f; return null; }
+// 아직 타는 시설(철거되었거나 꺼진 시설은 목록에서 뺀다)
+function fireFacs(inc) {
+  inc.facs = inc.facs.filter(id => { const f = R.facMap.get(id); return f && f.fire === inc.id; });
+  return inc.facs.map(id => R.facMap.get(id));
+}
+function fireLocation(inc) {
+  if (!inc) return null;
+  const list = fireFacs(inc); if (!list.length) return null;
+  const f = list[0];
+  return { floor: f.floor, x: f.x + f.w / 2 };
+}
+function fireCandidates(occupiedOnly) {
+  const a = [];
+  for (const fac of R.facMap.values()) {
+    const T = FT[fac.type];
+    if (!(T.tenancy || T.store || T.hotel) || outOfService(fac)) continue;
+    if (occupiedOnly && fac.status !== 'occupied') continue;
+    a.push(fac);
+  }
+  return a;
+}
+function canIgnite(fac) { return !!fac && isFlammable(FT[fac.type]) && fac.fire == null && fac.damagedAt == null; }
+function startFire(fac) {
+  const inc = { id: G.nextId++, floor: fac.floor, startedAt: G.time, mode: 'guard', deptAt: null, job: null, facs: [], burnt: 0, logId: 0, guardOnSite: false };
+  G.fires.push(inc);
+  const name = FT[fac.type].name;
+  const guard = covered('security', fac.floor);
+  igniteFac(fac, inc);
+  if (guard) { const j = newJob('fire', 'security', inc.id, fac.floor, fac.x + fac.w / 2); inc.job = j.id; }
+  else callFireDept(inc);
+  inc.logId = addLog(fac.floor, `화재 발생 — ${name}`, guard ? '경비원 출동' : `소방대 출동 (${fmtHM(minuteOfDay(inc.deptAt))} 도착)`);
+  toast(`🔥 ${floorLabel(fac.floor)} ${name} 화재!\n${guard ? '보안실 경비원이 출동합니다' : `관할 보안실이 없어 소방대가 ${INC.FIRE_DEPT_DELAY_MIN}분 뒤 도착합니다`}`, 'bad', 5000);
+  evacuateZones();
+  return inc;
+}
+function callFireDept(inc) {
+  inc.mode = 'dept';
+  if (inc.deptAt == null) inc.deptAt = G.time + INC.FIRE_DEPT_DELAY_MIN;
+  addSiren('fire', inc.deptAt);
+  if (inc.logId) setLogResult(inc.logId, `소방대 출동 (${fmtHM(minuteOfDay(inc.deptAt))} 도착)`);
+}
+function addSiren(kind, at) {
+  for (const s of R.sirens) if (s.kind === kind && Math.abs(s.at - at) < 1) return;
+  R.sirens.push(kind === 'fire' ? { kind, at, from: at - 15, until: at + 20 } : { kind, at, from: at - 8, until: at + 10 });
+}
+function igniteFac(fac, inc) {
+  fac.fire = inc.id; fac.fireSince = G.time;
+  fac.fireNextSide = G.time + INC.FIRE_SPREAD_SIDE_MIN; fac.fireNextUp = G.time + INC.FIRE_SPREAD_UP_MIN;
+  if (inc.facs.indexOf(fac.id) < 0) inc.facs.push(fac.id);
+  invalidateCoverage(); // 불난 관리 시설은 관할하지 않는다. 매장의 문 닫음은 updateStores가 감지한다
+}
+// 같은 층 양옆 시설로 30분마다, 바로 위층의 겹치는 시설로 1시간마다 번진다
+function spreadFire(fac, inc) {
+  const now = G.time, out = [];
+  if (now >= fac.fireNextSide) {
+    fac.fireNextSide = now + INC.FIRE_SPREAD_SIDE_MIN;
+    for (let f = fac.floor; f <= topOf(fac); f++) out.push(facAt(f, fac.x - 1), facAt(f, fac.x + fac.w));
+  }
+  if (now >= fac.fireNextUp) {
+    fac.fireNextUp = now + INC.FIRE_SPREAD_UP_MIN;
+    const up = topOf(fac) + 1;
+    for (let c = fac.x; c < fac.x + fac.w; c++) out.push(facAt(up, c));
+  }
+  for (const t of out) if (canIgnite(t)) igniteFac(t, inc);
+}
+function extinguishFac(fac, inc) {
+  fac.fire = null; fac.damagedAt = G.time; fac.damageLeft = false;
+  if (inc) inc.burnt++;
+  invalidateCoverage();
+}
+function extinguishNext(inc) { // 가장 오래 탄 시설부터
+  const list = fireFacs(inc); if (!list.length) return;
+  let pick = list[0];
+  for (const f of list) if ((f.fireSince || 0) < (pick.fireSince || 0)) pick = f;
+  extinguishFac(pick, inc);
+}
+function endFire(inc, how) {
+  const i = G.fires.indexOf(inc); if (i >= 0) G.fires.splice(i, 1);
+  for (const fac of fireFacs(inc)) extinguishFac(fac, inc); // 남은 불이 있으면 함께 꺼진 것으로(손상)
+  const job = findJob(inc.job); inc.job = null;
+  if (job) removeJob(job);
+  const res = how === 'dept' ? `소방대 진화 · 손상 ${inc.burnt}곳 · -${fmtMoney(INC.FIRE_DEPT_COST)}`
+    : how === 'guard' ? `경비원 진화 · 손상 ${inc.burnt}곳` : `타던 시설이 철거되어 꺼짐 · 손상 ${inc.burnt}곳`;
+  setLogResult(inc.logId, res);
+  toast(`${floorLabel(inc.floor)} 화재 진화 — ${res}${inc.burnt ? '\n손상된 시설은 정보 패널에서 수리하세요' : ''}`, inc.burnt ? 'bad' : 'good', 5000);
+  invalidateCoverage();
+  R.fireZone = fireZoneFloors();
+  updateVacancies();
+}
+function updateFires() {
+  R.sirens = R.sirens.filter(s => s.until > G.time);
+  for (const inc of G.fires.slice()) {
+    const list = fireFacs(inc);
+    if (!list.length) { endFire(inc, 'gone'); continue; }
+    for (const fac of list) spreadFire(fac, inc);
+    if (inc.mode === 'dept') {
+      if (G.time >= inc.deptAt) { // 소방대 도착 — 한꺼번에 끈다
+        for (const fac of fireFacs(inc)) extinguishFac(fac, inc);
+        G.money -= INC.FIRE_DEPT_COST; addLedger('repair', INC.FIRE_DEPT_COST);
+        endFire(inc, 'dept');
+      }
+    } else if (!findJob(inc.job)) { // 경비원 일이 없어졌다(불러오기 등) — 다시 맡기거나 소방대로
+      inc.job = null;
+      const loc = fireLocation(inc);
+      if (loc && covered('security', loc.floor)) { const j = newJob('fire', 'security', inc.id, loc.floor, loc.x); inc.job = j.id; }
+      else callFireDept(inc);
+    }
+  }
+  evacuateZones();
+}
+// 불난 시설과 그 위아래 EVAC_FLOORS개 층
+function fireZoneFloors() {
+  const floors = new Set();
+  for (const inc of G.fires) for (const id of inc.facs) {
+    const f = R.facMap.get(id); if (!f || f.fire == null) continue;
+    for (let k = f.floor - INC.EVAC_FLOORS; k <= topOf(f) + INC.EVAC_FLOORS; k++) floors.add(k);
+  }
+  return floors;
+}
+// 대피 범위에 있는 사람(방 안·걷는 중·엘리베이터 대기 중)은 하던 일을 멈추고 거리로. 타고 있는 엘리베이터는 멈추지 않는다
+function evacuateZones() {
+  const floors = fireZoneFloors();
+  R.fireZone = floors;
+  if (!floors.size) return;
+  const ids = new Set();
+  for (const k of floors) {
+    const row = R.grid.get(k); if (!row) continue;
+    let last = 0;
+    for (let c = 0; c < GW; c++) {
+      const id = row[c]; if (!id || id === last) continue;
+      last = id;
+      const s = R.occ.get(id); if (s) for (const pid of s) ids.add(pid);
+    }
+  }
+  for (const p of R.active) if (p.state === 'walking' && floors.has(p.floor)) ids.add(p.id);
+  for (const e of R.elevators) for (const k in e.waiting) if (floors.has(Number(k))) for (const id of e.waiting[k]) ids.add(id);
+  for (const id of ids) { const p = R.personMap.get(id); if (p) evacuatePerson(p); }
+}
+function evacuatePerson(p) {
+  if (p.role === 'staff' || p.state === 'gone') return;
+  if (p.goal && p.goal.kind === 'street') return; // 이미 나가는 중
+  if (p.state !== 'inside' && p.state !== 'walking' && p.state !== 'waiting') return;
+  let from;
+  if (p.state === 'inside') { const at = R.facMap.get(p.where); from = at ? { floor: at.floor, x: spotOf(p, at) } : null; }
+  else from = { floor: p.floor, x: p.x };
+  const goal = streetGoal(Math.random() < 0.5 ? -1 : 1, INC.EVAC_STAY_MIN); goal.evac = true;
+  const r = from ? findRoute(from, goal) : { ok: false };
+  if (!r.ok) { sendOutside(p); return; }
+  if (p.collapsed) setLogResult(p.collapsed.logId, '화재로 대피');
+  if (p.state === 'inside') { commitRest(p); leaveFac(p); }
+  else { detachFromElevators(p); R.active.delete(p); }
+  p.floor = from.floor; p.x = from.x; p.stayUntil = null;
+  beginRoute(p, r.segs, goal);
+}
+// 손상된 채 DAMAGE_LEAVE_DAYS일이 지나면 입주자가 떠난다(공실 — 재임대 대기, 수리해야 다시 들어온다)
+function checkDamaged() {
+  const lim = INC.DAMAGE_LEAVE_DAYS * 1440;
+  for (const fac of R.facMap.values()) {
+    if (fac.damagedAt == null || fac.damageLeft || G.time - fac.damagedAt < lim) continue;
+    fac.damageLeft = true;
+    const T = FT[fac.type];
+    let left = false;
+    if (T.tenancy && fac.status === 'occupied') { evictFacility(fac); left = true; }
+    else if (T.store && fac.status === 'occupied') { storeLeave(fac); left = true; }
+    else if (T.hotel && fac.tenants.length) {
+      for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
+      fac.status = 'cleanWait'; fac.checkoutAt = null; fac.groupStress = []; left = true;
+    }
+    if (left) {
+      addLog(fac.floor, `${T.name} 손상 ${INC.DAMAGE_LEAVE_DAYS}일 방치`, '입주자가 떠남 — 공실(재임대 대기)');
+      toast(`${floorLabel(fac.floor)} ${T.name}: 손상을 ${INC.DAMAGE_LEAVE_DAYS}일 동안 고치지 않아 입주자가 떠났습니다`, 'bad', 4500);
+    }
+  }
+}
+function repairCost(fac) { return Math.round((FT[fac.type].cost || 0) * INC.REPAIR_RATE); }
+function repairFacility(id) {
+  const fac = R.facMap.get(id); if (!fac || fac.damagedAt == null) return;
+  const cost = repairCost(fac);
+  if (G.money < cost) { toast('자금이 부족해 수리할 수 없습니다', 'bad'); return; }
+  G.money -= cost; addLedger('repair', cost);
+  fac.damagedAt = null; fac.damageLeft = false;
+  invalidateCoverage();
+  if (FT[fac.type].store) R.storePrev.set(fac.id, storeState(fac));
+  updateVacancies();
+  toast(`${floorLabel(fac.floor)} ${FT[fac.type].name} 수리 완료 (-${fmtMoney(cost)})`, 'good');
+}
+
+/* =====================================================================
+ * 응급 환자 — p.collapsed: { at, job(의료진 일), ambAt(구급차 도착 시각), logId }
+ * ===================================================================== */
+function checkCollapses() {
+  if (!G.incidentsOn) return;
+  const chance = INC.COLLAPSE_CHANCE * INC.COLLAPSE_CHECK_MIN / 1440;
+  for (const p of R.personMap.values()) {
+    if (p.state !== 'inside' || p.role === 'staff' || p.collapsed || p.treating) continue;
+    if (curStress(p) < INC.COLLAPSE_STRESS) continue;
+    if (Math.random() < chance) collapsePerson(p);
+  }
+}
+function collapsePerson(p) {
+  commitRest(p);
+  const at = R.facMap.get(p.where);
+  const where = at ? FT[at.type].name : '방';
+  p.stayUntil = null;
+  p.collapsed = { at: G.time, job: null, ambAt: null, logId: 0 };
+  p.collapsed.logId = addLog(p.floor, `응급 환자 — ${roleOf(p).label} (${where})`, '');
+  dispatchMedic(p);
+  const c = p.collapsed;
+  toast(`🚑 ${floorLabel(p.floor)} ${where}에서 응급 환자 발생\n${c && c.job != null ? '의료진이 출동합니다' : `구급차가 ${INC.AMBULANCE_DELAY_MIN}분 뒤 도착합니다`}`, 'bad', 4500);
+}
+function dispatchMedic(p) {
+  const c = p.collapsed; if (!c) return;
+  if (covered('medical', p.floor)) {
+    const at = R.facMap.get(p.where);
+    const j = newJob('medic', 'medical', p.id, p.floor, at ? spotOf(p, at) : p.x);
+    c.job = j.id; c.ambAt = null;
+    setLogResult(c.logId, '의료진 출동');
+    schedule(p, G.time + 30);
+  } else callAmbulance(p);
+}
+function callAmbulance(p) {
+  const c = p.collapsed; if (!c) return;
+  c.job = null;
+  if (c.ambAt == null) c.ambAt = G.time + INC.AMBULANCE_DELAY_MIN;
+  addSiren('amb', c.ambAt);
+  setLogResult(c.logId, `구급차 호출 (${fmtHM(minuteOfDay(c.ambAt))} 도착)`);
+  schedule(p, c.ambAt);
+}
+// 구급차가 데려간다: 환자는 거리로 나가 그날 일과를 마치고, 사는·일하는 시설의 불만 일수가 1 오른다
+function ambulanceTake(p) {
+  const c = p.collapsed; p.collapsed = null;
+  const home = p.home != null ? R.facMap.get(p.home) : null;
+  let note = '구급차 이송';
+  if (home && FT[home.type].tenancy && home.status === 'occupied') {
+    home.unhappyDays = (home.unhappyDays || 0) + 1; home.ambulanceDay = dayIndex(G.time);
+    note += ` · ${FT[home.type].name} 불만 일수 +1`;
+  }
+  if (c) setLogResult(c.logId, note);
+  toast(`🚑 ${floorLabel(p.floor)} 응급 환자를 구급차가 데려갔습니다`, 'bad');
+  endTodayRoutine(p);
+  sendOutside(p);
+}
+function endTodayRoutine(p) {
+  const r = p.routine; if (!r || !Array.isArray(r.steps)) return;
+  const end = (dayIndex(G.time) + 1) * 1440;
+  r.i = clamp(r.i, 0, r.steps.length);
+  r.steps = r.steps.slice(0, r.i).concat(r.steps.slice(r.i).filter(s => s && (s.checkout || (s.at != null && s.at >= end))));
+}
+// 의료진이 도착했다: 환자와 함께 의료실로 간다
+function pickupPatient(job, medic) {
+  const pt = R.personMap.get(job.target);
+  if (!pt || !pt.collapsed || pt.state !== 'inside') return;
+  const c = pt.collapsed;
+  const clinic = R.facMap.get(medic.home);
+  const at = R.facMap.get(pt.where);
+  const from = at ? { floor: at.floor, x: spotOf(pt, at) } : { floor: pt.floor, x: pt.x };
+  if (!clinic || outOfService(clinic)) { c.job = null; callAmbulance(pt); return; }
+  const goal = { kind: 'clinic', fac: clinic.id, floor: clinic.floor, x: clinic.x + clinic.w * 0.6 };
+  const r = findRoute(from, goal);
+  if (!r.ok) { c.job = null; callAmbulance(pt); return; }
+  pt.collapsed = null;
+  setLogResult(c.logId, `의료진이 ${floorLabel(clinic.floor)} 의료실로 이송`);
+  commitRest(pt); leaveFac(pt);
+  pt.floor = from.floor; pt.x = from.x; pt.stayUntil = null;
+  beginRoute(pt, r.segs, goal);
+}
+function clinicArrive(p, goal) {
+  const fac = R.facMap.get(goal.fac);
+  if (!fac || !FT[fac.type].clinic || outOfService(fac)) { p.state = 'walking'; executeStep(p, nextStepNow(p)); return; }
+  enterFac(p, fac);
+  p.treating = true;
+  p.stayUntil = G.time + INC.CLINIC_REST_MIN; // 다 쉬면 personAct에서 스트레스 0
+  scheduleNext(p);
+}
+
+/* =====================================================================
+ * 위생 문제·도난, 사건 예약과 기록
+ * ===================================================================== */
+function startHygiene(fac) {
+  fac.closedUntil = G.time + INC.HYGIENE_CLOSE_DAYS * 1440;
+  const msg = `${floorLabel(fac.floor)} ${FT[fac.type].name} 위생 문제 — ${INC.HYGIENE_CLOSE_DAYS}일 휴업`;
+  addLog(fac.floor, `위생 문제 — ${FT[fac.type].name}`, `${INC.HYGIENE_CLOSE_DAYS}일 휴업 (${dayIndex(fac.closedUntil) + 1}일차 ${fmtHM(minuteOfDay(fac.closedUntil))}까지)`);
+  return msg;
+}
+function doTheft(fac) {
+  fac.theftAt = null; fac.theftDay = dayIndex(G.time);
+  addLog(fac.floor, `도난 — ${FT[fac.type].name}`, `오늘 매출 ${Math.round(INC.THEFT_RATE * 100)}%만 정산`);
+  toast(`🕵 ${floorLabel(fac.floor)} ${FT[fac.type].name}에 도난 사건 — 오늘 매출이 절반이 됩니다`, 'bad', 4000);
+}
+// 새 날(d)의 사건: 화재 시각 예약, 위생 문제(바로), 도난 시각 예약. 알림 문구를 돌려준다(정산 알림에 붙인다)
+function rollDailyIncidents(d) {
+  const notes = [];
+  if (!G.incidentsOn) return notes;
+  if (R.maxFloor >= INC.FIRE_MIN_FLOOR && Math.random() < INC.FIRE_CHANCE) G.fireAt = d * 1440 + rand(0, 1440);
+  for (const fac of R.stores) {
+    if (fac.status !== 'occupied' || outOfService(fac)) continue;
+    if (INC.HYGIENE_TYPES.indexOf(fac.type) >= 0 && !(fac.closedUntil != null && fac.closedUntil > G.time)
+      && !covered('janitor', fac.floor) && Math.random() < INC.HYGIENE_CHANCE) notes.push('⚠ ' + startHygiene(fac));
+    if (INC.THEFT_TYPES.indexOf(fac.type) >= 0 && !covered('security', fac.floor) && Math.random() < INC.THEFT_CHANCE) {
+      const S = FT[fac.type].store, h = S.hours[randInt(0, S.hours.length - 1)];
+      fac.theftAt = d * 1440 + rand(h[0], h[1] - 1);
+    }
+  }
+  return notes;
+}
+function incidentTimers() {
+  const now = G.time;
+  if (G.fireAt != null && now >= G.fireAt) {
+    G.fireAt = null;
+    if (G.incidentsOn && R.maxFloor >= INC.FIRE_MIN_FLOOR) {
+      const c = fireCandidates(true);
+      if (c.length) startFire(c[randInt(0, c.length - 1)]);
+    }
+  }
+  for (const fac of R.stores) {
+    if (fac.theftAt != null && now >= fac.theftAt) {
+      if (G.incidentsOn && storeState(fac) === 'open') doTheft(fac); else fac.theftAt = null;
+    }
+    if (fac.closedUntil != null && now >= fac.closedUntil) fac.closedUntil = null; // 휴업 끝
+  }
+  if (Math.floor(now) % INC.COLLAPSE_CHECK_MIN === 0) { checkCollapses(); checkDamaged(); }
+}
+function addLog(floor, text, result) {
+  const e = { id: G.nextId++, t: G.time, floor, text, result: result || '' };
+  G.incidentLog.unshift(e);
+  if (G.incidentLog.length > INC.LOG_MAX) G.incidentLog.length = INC.LOG_MAX;
+  return e.id;
+}
+function setLogResult(id, result) {
+  if (!id || !G || !G.incidentLog) return;
+  for (const e of G.incidentLog) if (e.id === id) { e.result = result; return; }
 }
 
 /* =====================================================================
@@ -2103,7 +2976,8 @@ function resetCamera() {
 function clampCam() {
   cam.zoom = clamp(cam.zoom, CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
   cam.x = clamp(cam.x, -(CONFIG.STREET_CELLS + 4) * CW, (GW + CONFIG.STREET_CELLS + 4) * CW);
-  cam.y = clamp(cam.y, -(CONFIG.MAX_FLOOR + 3) * FH, FH * 3);
+  // 아래로는 최저 지하층(B5) 밑까지 볼 수 있다 — 층 f는 y = -f*FH ~ -(f-1)*FH에 그린다
+  cam.y = clamp(cam.y, -(CONFIG.MAX_FLOOR + 3) * FH, (1 - CONFIG.MIN_FLOOR + 2) * FH);
 }
 function screenToWorld(sx, sy) { return { x: (sx - VW / 2) / cam.zoom + cam.x, y: (sy - VH / 2) / cam.zoom + cam.y }; }
 function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + VW / 2, y: (wy - cam.y) * cam.zoom + VH / 2 }; }
@@ -2123,6 +2997,9 @@ const SKY_KEYS = [
 ].map(k => [k[0], hexRgb(k[1]), hexRgb(k[2])]);
 const DAY_GLASS = hexRgb('#bfe1f4'), NIGHT_GLASS = hexRgb('#1e2b49'), WARM = hexRgb('#ffd88a');
 const DAY_CITY = hexRgb('#4f6185'), NIGHT_CITY = hexRgb('#0c1124');
+// 지하는 낮과 밤에 상관없이 같은 조명으로 그린다
+const UNDER_ENV = { h: 12, dark: 0, skyTopRgb: hexRgb('#4a8fd8'), skyBotRgb: hexRgb('#b3dbf7'), glassLit: '#fff1c9', glassDark: '#aab3bf', under: true };
+const CAR_COLORS = ['#d1495b', '#30638e', '#edae49', '#f4f4f4', '#2d3142', '#00798c', '#8e6c8a', '#9aa3ad', '#2e933c', '#c0392b'];
 const CLOTHES = ['#e4572e', '#3b8ea5', '#f3a712', '#6a4c93', '#2e933c', '#d1495b', '#00798c', '#edae49', '#30638e', '#8e6c8a', '#4f5d75', '#c0392b', '#1b998b', '#f46036'];
 const SKINS = ['#f2c9a5', '#e0ac7e', '#c68857', '#8d5a3b', '#f7d7bd'];
 const HAIR = ['#2b1d14', '#4a3423', '#111111', '#8a5a2b', '#b9b9b9', '#d9a441'];
@@ -2263,39 +3140,77 @@ function drawCity(env) {
   }
 }
 
+// 땅: 도로와 인도는 땅 밖(거리)에만, 땅 아래는 흙 단면(층무늬와 돌)
+const SOIL_BANDS = ['#3b2a1e', '#43301f', '#36261a', '#4a3524', '#3f2d20'];
 function drawGround(view, env) {
   const l = view.l - 20, r = view.r + 20;
   if (view.b < -10) return;
-  ctx.fillStyle = '#5b4a3d'; ctx.fillRect(l, 0, r - l, Math.max(view.b, 0) + 40);
-  ctx.fillStyle = '#4c3e33'; ctx.fillRect(l, 26, r - l, 3);
-  ctx.fillStyle = '#a9adb3'; ctx.fillRect(l, -1, r - l, 7);
-  ctx.fillStyle = '#8c9097'; ctx.fillRect(l, 6, r - l, 1.5);
-  ctx.fillStyle = '#3a3e46'; ctx.fillRect(l, 7.5, r - l, 16);
-  ctx.fillStyle = '#d9d2a0';
-  for (let x = Math.floor(l / 40) * 40; x < r; x += 40) ctx.fillRect(x, 15, 18, 1.5);
+  const bot = Math.max(view.b, 0) + 40;
+  // 흙 층무늬
+  const band = 13;
+  for (let i = Math.max(0, Math.floor(view.t / band)); i * band < bot; i++) {
+    ctx.fillStyle = SOIL_BANDS[Math.floor(hash3(i, 7, 3) * SOIL_BANDS.length)];
+    ctx.fillRect(l, i * band, r - l, band + 0.5);
+  }
+  // 돌
+  const SX = 46, SY = 34;
+  for (let gy = Math.max(0, Math.floor(view.t / SY)); gy * SY < bot; gy++) {
+    for (let gx = Math.floor(l / SX); gx * SX < r; gx++) {
+      const h = hash3(gx, gy, 11);
+      if (h > 0.32) continue;
+      const sx = gx * SX + hash3(gx, gy, 12) * SX, sy = gy * SY + 4 + hash3(gx, gy, 13) * (SY - 8);
+      const rw = 2.5 + h * 9, rh = 1.8 + h * 5;
+      ctx.fillStyle = h < 0.1 ? '#6b5c4e' : '#5a4b3f';
+      ctx.beginPath(); ctx.ellipse(sx, sy, rw, rh, hash3(gx, gy, 14) - 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath(); ctx.ellipse(sx - rw * 0.25, sy - rh * 0.35, rw * 0.45, rh * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // 거리(땅 밖 양쪽): 인도와 도로
+  const lotL = 0, lotR = GW * CW;
+  const strip = (a, b) => {
+    if (b <= a) return;
+    ctx.fillStyle = '#a9adb3'; ctx.fillRect(a, -1, b - a, 7);
+    ctx.fillStyle = '#8c9097'; ctx.fillRect(a, 6, b - a, 1.5);
+    ctx.fillStyle = '#3a3e46'; ctx.fillRect(a, 7.5, b - a, 16);
+    ctx.fillStyle = '#2f333a'; ctx.fillRect(a, 23.5, b - a, 2.5);
+    ctx.fillStyle = '#d9d2a0';
+    for (let x = Math.floor(a / 40) * 40; x < b; x += 40) { const x0 = Math.max(x, a), x1 = Math.min(x + 18, b); if (x1 > x0) ctx.fillRect(x0, 15, x1 - x0, 1.5); }
+  };
+  strip(Math.max(l, -1e6), Math.min(r, lotL));
+  strip(Math.max(l, lotR), r);
   ctx.fillStyle = '#c7b793'; ctx.fillRect(0, -1, GW * CW, 2.5); // 땅 경계
   ctx.fillStyle = '#7e8590'; ctx.fillRect(-2, -8, 2, 8); ctx.fillRect(GW * CW, -8, 2, 8);
-  if (env.dark > 0.01) { ctx.fillStyle = `rgba(5,8,22,${0.5 * env.dark})`; ctx.fillRect(l, -1, r - l, Math.max(view.b, 0) + 42); }
+  if (env.dark > 0.01) { ctx.fillStyle = `rgba(5,8,22,${0.5 * env.dark})`; ctx.fillRect(l, -1, r - l, 28); }
+  ctx.fillStyle = 'rgba(5,8,22,0.25)'; ctx.fillRect(l, 27, r - l, bot - 27); // 땅속은 늘 조금 어둡게
 }
 
 function drawBuildGrid(view) {
   const top = Math.min(CONFIG.MAX_FLOOR, Math.max(R.maxFloor + 2, 3));
-  const f0 = Math.max(1, view.fMin), f1 = Math.min(top, view.fMax);
+  const f0 = Math.max(CONFIG.MIN_FLOOR, view.fMin), f1 = Math.min(top, view.fMax);
   ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1 / cam.zoom;
   ctx.beginPath();
-  for (let f = f0; f <= f1; f++) {
+  for (let f = f0 - 1; f <= f1; f++) {
     const y = -f * FH;
     ctx.moveTo(0, y); ctx.lineTo(GW * CW, y);
   }
   if (f1 >= f0) for (let c = 0; c <= GW; c++) { ctx.moveTo(c * CW, -(f0 - 1) * FH); ctx.lineTo(c * CW, -f1 * FH); }
   ctx.stroke();
+  // 굴착 한도(최저 지하층 밑)
+  const yMin = -(CONFIG.MIN_FLOOR - 1) * FH;
+  if (yMin > view.t && yMin < view.b) {
+    ctx.strokeStyle = 'rgba(255,90,95,0.8)'; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(-CW, yMin); ctx.lineTo((GW + 1) * CW, yMin); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,120,120,0.95)'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('최저 ' + floorLabel(CONFIG.MIN_FLOOR), 2, yMin + 2);
+  }
   // 층수 한도
   const yMax = -CONFIG.MAX_FLOOR * FH;
   if (yMax > view.t && yMax < view.b) {
     ctx.strokeStyle = 'rgba(255,90,95,0.8)'; ctx.setLineDash([6, 4]);
     ctx.beginPath(); ctx.moveTo(-CW, yMax); ctx.lineTo((GW + 1) * CW, yMax); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(255,120,120,0.95)'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillText('최고 ' + CONFIG.MAX_FLOOR + '층', 2, yMax - 2);
+    ctx.fillText('최고 ' + floorLabel(CONFIG.MAX_FLOOR), 2, yMax - 2);
   }
 }
 
@@ -2338,6 +3253,119 @@ function drawFloorCell(c, fac, x, y, w, h, env) {
   c.fillStyle = '#b5bcc6'; c.fillRect(x, y + h - 8, w, 5.5);
   c.fillStyle = env.dark > 0.3 ? '#fff1c4' : '#eef2f6'; c.fillRect(x + w / 2 - 3, y + 2.5, 6, 1.5);
   if (fac.x % 3 === 0) { c.fillStyle = '#bcc3cc'; c.fillRect(x, y, 3, h); }
+}
+/* 지하 공통: 콘크리트 벽과 천장 조명(낮밤에 상관없이 같은 색) */
+function drawConcrete(c, fac, x, y, w, h, base) {
+  c.fillStyle = base || '#9ba1a9'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#80868f'; c.fillRect(x, y, w, 3.5);                  // 천장 보
+  c.fillStyle = 'rgba(0,0,0,0.07)';
+  for (let i = 0; i < fac.w; i++) c.fillRect(x + i * CW + CW - 0.7, y + 3.5, 0.7, h - 6); // 거푸집 이음선
+  c.fillStyle = '#868c95';
+  for (let i = 0; i < fac.w; i++) { const cx = x + i * CW; c.fillRect(cx + 4, y + 11, 1.3, 1.3); c.fillRect(cx + CW - 6, y + 11, 1.3, 1.3); c.fillRect(cx + 4, y + 22, 1.3, 1.3); c.fillRect(cx + CW - 6, y + 22, 1.3, 1.3); }
+}
+function drawCeilingLight(c, cx, y) {
+  const g = c.createRadialGradient(cx, y + 5, 0.5, cx, y + 5, 15);
+  g.addColorStop(0, 'rgba(255,246,214,0.55)'); g.addColorStop(1, 'rgba(255,246,214,0)');
+  c.fillStyle = g; c.fillRect(cx - 15, y + 3, 30, 22);
+  c.fillStyle = '#5d636c'; c.fillRect(cx - 5, y + 3.5, 10, 1.2);
+  c.fillStyle = '#fff6dc'; c.fillRect(cx - 4.5, y + 4.7, 9, 1.6);
+}
+function drawBasementCell(c, fac, x, y, w, h) {
+  drawConcrete(c, fac, x, y, w, h);
+  c.fillStyle = '#6f757e'; c.fillRect(x, y + h - 7, w, 4.5);        // 바닥
+  c.fillStyle = '#e1c14a'; if (fac.x % 2 === 0) c.fillRect(x + 3, y + h - 5.5, w - 6, 0.9); // 바닥 안내선
+  if (fac.x % 2 === 0) drawCeilingLight(c, x + w / 2, y);
+  if (fac.x % 5 === 2) { c.fillStyle = '#3f8f5a'; rr(c, x + w / 2 - 4, y + 9, 8, 4.5, 1); c.fill(); c.fillStyle = '#fff'; c.fillRect(x + w / 2 - 2.5, y + 10.8, 5, 0.9); } // 비상구 표시
+}
+function drawCar(c, cx, by, color) {
+  c.fillStyle = color;
+  c.beginPath(); c.moveTo(cx - 5, by - 7.5); c.lineTo(cx - 2.8, by - 11.5); c.lineTo(cx + 3.5, by - 11.5); c.lineTo(cx + 6.2, by - 7.5); c.closePath(); c.fill();
+  rr(c, cx - 8.5, by - 8, 17, 5.5, 2); c.fill();
+  c.fillStyle = 'rgba(190,225,245,0.9)';
+  c.beginPath(); c.moveTo(cx - 4, by - 8); c.lineTo(cx - 2.4, by - 10.7); c.lineTo(cx + 0.2, by - 10.7); c.lineTo(cx + 0.2, by - 8); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(cx + 1.2, by - 8); c.lineTo(cx + 1.2, by - 10.7); c.lineTo(cx + 3.2, by - 10.7); c.lineTo(cx + 5, by - 8); c.closePath(); c.fill();
+  c.fillStyle = '#fff3b0'; c.fillRect(cx + 7.3, by - 7, 1.2, 1.4);
+  c.fillStyle = '#e34b4b'; c.fillRect(cx - 8.5, by - 7, 1.1, 1.4);
+  c.fillStyle = '#1d1f24'; c.beginPath(); c.arc(cx - 4.8, by - 2.2, 2.2, 0, Math.PI * 2); c.arc(cx + 4.8, by - 2.2, 2.2, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#b7bcc4'; c.beginPath(); c.arc(cx - 4.8, by - 2.2, 0.9, 0, Math.PI * 2); c.arc(cx + 4.8, by - 2.2, 0.9, 0, Math.PI * 2); c.fill();
+}
+function drawParking(c, fac, x, y, w, h) {
+  const fl = y + h - 2.5, n = PK.SPACES, sw = w / n;
+  drawConcrete(c, fac, x, y, w, h, '#959ba3');
+  c.fillStyle = '#5f646c'; c.fillRect(x, fl - 3, w, 3);               // 바닥
+  c.fillStyle = '#e8c547'; for (let i = 0; i <= n; i++) c.fillRect(x + i * sw - 0.5, fl - 3, 1, 3); // 주차선
+  c.fillStyle = '#aeb4bc'; c.fillRect(x + 1, y + 3.5, 2.5, fl - y - 6.5); c.fillRect(x + w - 3.5, y + 3.5, 2.5, fl - y - 6.5); // 기둥
+  for (let i = 1; i < n; i += 2) drawCeilingLight(c, x + i * sw, y);
+  c.fillStyle = '#2f6fd6'; rr(c, x + 5, y + 6, 7, 7, 1.5); c.fill();   // P 표지
+  c.fillStyle = '#fff'; c.font = 'bold 6px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('P', x + 8.5, y + 9.7);
+  const slots = fac.slots || [];
+  for (let i = 0; i < slots.length; i++) {
+    if (!slots[i]) continue;
+    const p = R.personMap.get(slots[i]);
+    drawCar(c, x + (i + 0.5) * sw, fl - 3, CAR_COLORS[(p ? p.color : i) % CAR_COLORS.length]);
+  }
+}
+function drawSecurity(c, fac, x, y, w, h, env) {
+  const fl = y + h - 2.5;
+  c.fillStyle = '#d7dde8'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#b8c2d3'; c.fillRect(x, fl - 10, w, 10);
+  c.fillStyle = '#4a5468'; c.fillRect(x, fl - 2, w, 2);
+  // CCTV 화면 묶음
+  const mx = x + w * 0.38, my = y + 10.5;
+  c.fillStyle = '#232a38'; c.fillRect(mx - 1, my - 1, w * 0.5 + 2, 13);
+  const t = Math.floor(performance.now() / 900);
+  for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) {
+    c.fillStyle = (hash3(fac.x, r * 3 + k, t) < 0.5) ? '#6fb3d9' : '#8fd0a8';
+    c.fillRect(mx + k * (w * 0.5 / 3) + 0.6, my + r * 5.6 + 0.5, w * 0.5 / 3 - 1.2, 4.6);
+  }
+  // 책상과 사물함
+  c.fillStyle = '#5a6476'; c.fillRect(x + w * 0.32, fl - 9, w * 0.62, 2.2); c.fillRect(x + w * 0.34, fl - 7, 1.4, 7); c.fillRect(x + w * 0.92, fl - 7, 1.4, 7);
+  c.fillStyle = '#7a879c'; c.fillRect(x + 3, y + 9, 9, fl - y - 9); c.fillStyle = '#65728a'; c.fillRect(x + 7.2, y + 9, 0.7, fl - y - 9);
+  drawStoreWalls(c, x, y, w, h, '#9aa6bb');
+  drawStoreSign(c, x, y, w, '보안실', '#2b3f73', true, env);
+}
+function drawMedical(c, fac, x, y, w, h, env) {
+  const fl = y + h - 2.5;
+  c.fillStyle = '#eef6f5'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#cfe6e3'; c.fillRect(x, fl - 10, w, 10);
+  c.fillStyle = '#7da7a2'; c.fillRect(x, fl - 2, w, 2);
+  // 진료 책상
+  c.fillStyle = '#9fb7b4'; c.fillRect(x + 2, fl - 9, CW * 1.6, 2); c.fillRect(x + 3, fl - 7, 1.2, 7);
+  c.fillStyle = '#2b3240'; c.fillRect(x + 6, fl - 15, 6, 5); c.fillStyle = '#8fd3ff'; c.fillRect(x + 6.8, fl - 14.2, 4.4, 3.4);
+  // 침대 3개와 커튼
+  for (let i = 0; i < 3; i++) {
+    const bx = (fac.x + [2.55, 3.8, 5.05][i]) * CW;
+    c.fillStyle = '#b8c7cc'; c.fillRect(bx - 9, fl - 7, 1.2, 7); c.fillRect(bx + 8, fl - 7, 1.2, 7);
+    c.fillStyle = '#ffffff'; c.fillRect(bx - 9, fl - 8.5, 18, 2.5);
+    c.fillStyle = '#9ad1c9'; c.fillRect(bx - 1, fl - 8.8, 9, 2.2);
+    c.fillStyle = 'rgba(160,205,215,0.55)'; c.fillRect(bx - 11, y + 8, 1.5, fl - y - 18);
+  }
+  // 빨간 십자
+  const cx = x + w - 9, cy = y + 13;
+  c.fillStyle = '#ffffff'; rr(c, cx - 5, cy - 5, 10, 10, 2); c.fill();
+  c.fillStyle = '#e5383b'; c.fillRect(cx - 1.3, cy - 3.8, 2.6, 7.6); c.fillRect(cx - 3.8, cy - 1.3, 7.6, 2.6);
+  drawStoreWalls(c, x, y, w, h, '#a9cbc6');
+  drawStoreSign(c, x, y, w, '의료실', '#c23a48', true, env);
+}
+function drawJanitor(c, fac, x, y, w, h, env) {
+  const fl = y + h - 2.5;
+  c.fillStyle = '#e3eadf'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#c6d4c0'; c.fillRect(x, fl - 10, w, 10);
+  c.fillStyle = '#6b8463'; c.fillRect(x, fl - 2, w, 2);
+  // 선반과 세제
+  c.fillStyle = '#8b6b4a'; c.fillRect(x + 3, y + 14, CW * 1.1, 1.3); c.fillRect(x + 3, y + 21, CW * 1.1, 1.3);
+  for (let i = 0; i < 4; i++) { c.fillStyle = GOODS[(i + 2) % GOODS.length]; c.fillRect(x + 4 + i * 5, y + 10.5, 3, 3.5); c.fillRect(x + 4.5 + i * 5, y + 17.5, 2.5, 3.5); }
+  // 양동이와 대걸레
+  c.fillStyle = '#3b82c4'; c.beginPath(); c.moveTo(x + 4, fl - 7); c.lineTo(x + 11, fl - 7); c.lineTo(x + 10, fl); c.lineTo(x + 5, fl); c.closePath(); c.fill();
+  c.strokeStyle = '#8b6b4a'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 14, fl); c.lineTo(x + 18, y + 9); c.stroke();
+  c.fillStyle = '#d9d2b8'; c.fillRect(x + 12, fl - 2.5, 5, 2.5);
+  // 청소 카트
+  const kx = x + w - 16;
+  c.fillStyle = '#9aa3b5'; c.fillRect(kx, fl - 11, 11, 8); c.fillStyle = '#fff'; c.fillRect(kx + 1, fl - 10, 9, 2.5);
+  c.fillStyle = '#5aa0d8'; c.fillRect(kx + 1, fl - 7, 9, 2);
+  c.fillStyle = '#444'; c.beginPath(); c.arc(kx + 2, fl - 1.5, 1.4, 0, Math.PI * 2); c.arc(kx + 9, fl - 1.5, 1.4, 0, Math.PI * 2); c.fill();
+  drawStoreWalls(c, x, y, w, h, '#a9bba2');
+  drawStoreSign(c, x, y, w, '청소실', '#3f8f5a', true, env);
 }
 function drawOffice(c, fac, x, y, w, h, env, lit) {
   c.fillStyle = '#dde6ef'; c.fillRect(x, y, w, h);
@@ -2615,7 +3643,19 @@ function drawHotelRoom(c, fac, x, y, w, h, env, lit) {
   drawStoreWalls(c, x, y, w, h, suite ? '#c7bbe0' : '#b9d4d0');
 }
 
-function drawPerson(c, x, y, ci, phase, walking) {
+// 관리 직원은 종류별 제복 색
+function personCloth(p) { return p && p.role === 'staff' && p.svc && CONFIG.SERVICES[p.svc] ? CONFIG.SERVICES[p.svc].uniform : null; }
+function drawPersonLying(c, x, y, ci, cloth) {
+  c.fillStyle = '#2d3142'; c.fillRect(x + 2, y - 2.6, 5, 2.2);
+  c.fillStyle = cloth || CLOTHES[ci % CLOTHES.length]; rr(c, x - 4, y - 3.6, 7, 3.6, 1.5); c.fill();
+  c.fillStyle = SKINS[(ci >> 3) % SKINS.length]; c.beginPath(); c.arc(x - 6.2, y - 2.3, 2.4, 0, Math.PI * 2); c.fill();
+  c.fillStyle = HAIR[(ci >> 1) % HAIR.length]; c.beginPath(); c.arc(x - 6.8, y - 2.3, 2.4, Math.PI * 0.5, Math.PI * 1.5); c.fill();
+}
+function drawCrossBubble(x, y) {
+  ctx.fillStyle = '#ffffff'; rr(ctx, x - 4.5, y - 15, 9, 9, 2.5); ctx.fill();
+  ctx.fillStyle = '#e5383b'; ctx.fillRect(x - 1, y - 13.5, 2, 6); ctx.fillRect(x - 3, y - 11.5, 6, 2);
+}
+function drawPerson(c, x, y, ci, phase, walking, cloth) {
   const bob = walking ? Math.abs(Math.sin(phase)) * 1.3 : 0;
   const by = y - bob;
   c.fillStyle = '#2d3142';
@@ -2623,7 +3663,7 @@ function drawPerson(c, x, y, ci, phase, walking) {
     const s = Math.sin(phase) * 1.2;
     c.fillRect(x - 1.9 + s, by - 4, 1.5, 4); c.fillRect(x + 0.4 - s, by - 4, 1.5, 4);
   } else { c.fillRect(x - 1.9, by - 4, 1.5, 4); c.fillRect(x + 0.4, by - 4, 1.5, 4); }
-  c.fillStyle = CLOTHES[ci % CLOTHES.length]; rr(c, x - 3, by - 10.5, 6, 7, 2.2); c.fill();
+  c.fillStyle = cloth || CLOTHES[ci % CLOTHES.length]; rr(c, x - 3, by - 10.5, 6, 7, 2.2); c.fill();
   c.fillStyle = SKINS[(ci >> 3) % SKINS.length];
   c.beginPath(); c.arc(x, by - 13, 2.7, 0, Math.PI * 2); c.fill();
   c.fillStyle = HAIR[(ci >> 1) % HAIR.length];
@@ -2660,31 +3700,164 @@ function drawOccupants(fac, x, y, w, h) {
     let px, py = base;
     if (p.home === fac.id) px = homeSpot(p, fac) * CW;
     else { const s = seatPos(fac, p.seat); px = s.cx * CW; py = base - s.dy; }
-    drawPerson(ctx, px, py, p.color, 0, false);
+    if (p.collapsed) { drawPersonLying(ctx, px, py, p.color, personCloth(p)); drawCrossBubble(px - 2, py); continue; }
+    if (p.treating) { drawPersonLying(ctx, px + 2, py, p.color, personCloth(p)); continue; }
+    drawPerson(ctx, px, py, p.color, 0, false, personCloth(p));
     drawStressBubble(px, py, p);
   }
 }
-// y·h: 그릴 사각형(높이 2개 층 이상 시설은 전체), f: 그리는 층(큰 방은 아래층)
+// y·h: 그릴 사각형(높이 2개 층 이상 시설은 전체), f: 그리는 층(큰 방은 아래층). 지하(f ≤ 0)는 늘 같은 조명
 function drawFacilityRect(fac, y, h, f, env) {
   const T = FT[fac.type];
+  const under = f <= 0, ev = under ? UNDER_ENV : env;
   const x = fac.x * CW, w = fac.w * CW;
-  const lit = T.isLit ? T.isLit(fac, env) : fac.inside > 0;
-  T.draw(ctx, fac, x, y, w, h, env, lit, f);
+  const lit = T.isLit ? T.isLit(fac, ev) : fac.inside > 0;
+  T.draw(ctx, fac, x, y, w, h, ev, lit, f);
   if (f === fac.floor) drawOccupants(fac, x, y, w, h);
-  if (env.dark > 0.01 && !T.noNightShade) {
+  if (!under && env.dark > 0.01 && !T.noNightShade) {
     ctx.fillStyle = lit ? `rgba(255,190,110,${0.1 * env.dark})` : `rgba(6,10,28,${0.55 * env.dark})`;
     ctx.fillRect(x, y, w, h);
   }
   if (T.slab) T.slab(ctx, fac, x, y, w, h, f);
   else { ctx.fillStyle = '#4a505c'; ctx.fillRect(x, y + h - 2.5, w, 2.5); } // 층 바닥 슬래브
+  if (fac.fire != null) { // 타는 중: 붉은 빛(불꽃과 연기는 drawFires)
+    ctx.fillStyle = 'rgba(255,110,40,0.28)'; ctx.fillRect(x, y, w, h - 2.5);
+    return;
+  }
+  if (fac.damagedAt != null) { // 그을린 모습
+    ctx.fillStyle = 'rgba(28,20,16,0.62)'; ctx.fillRect(x, y, w, h - 2.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let i = 0; i < fac.w; i++) {
+      const s = hash3(fac.id, i, f);
+      ctx.beginPath(); ctx.ellipse(x + (i + 0.5) * CW, y + 5 + s * 7, 5 + s * 5, 2.5 + s * 3, 0, 0, Math.PI * 2); ctx.fill();
+      if (s > 0.55) { ctx.fillRect(x + (i + s) * CW, y + 3, 1.2, h * 0.5); }
+    }
+    if (f === fac.floor) drawTag(x, y, w, h, '손상', 'rgba(125,62,30,0.94)');
+    return;
+  }
   if ((T.tenancy || T.store) && fac.status === 'vacant') {
     ctx.fillStyle = 'rgba(235,238,245,0.3)'; ctx.fillRect(x, y, w, h - 2.5);
     drawTag(x, y, w, h, fac.reletAt != null ? (T.store ? '이탈' : '퇴거') : fac.reason ? '공실 !' : '공실',
       fac.reason ? 'rgba(200,50,55,0.9)' : 'rgba(30,38,64,0.85)');
-  } else if (T.store && fac.reason) drawTag(x, y, w, h, '길 없음', 'rgba(200,50,55,0.9)');
+  } else if (T.store && fac.closedUntil != null && G.time < fac.closedUntil) drawTag(x, y, w, h, '휴업', 'rgba(150,110,30,0.92)');
+  else if (T.store && fac.reason) drawTag(x, y, w, h, '길 없음', 'rgba(200,50,55,0.9)');
   else if (T.hotel) {
     if (fac.status === 'cleaning') drawTag(x, y, w, h, '청소 중', 'rgba(40,110,170,0.88)');
+    else if (fac.status === 'cleanWait') drawTag(x, y, w, h, '청소 대기', 'rgba(70,90,130,0.88)');
     else if (fac.status === 'vacant' && fac.reason) drawTag(x, y, w, h, '공실 !', 'rgba(200,50,55,0.9)');
+  }
+}
+// 불꽃 파티클과 연기(시각만으로 정해지는 파티클 — 상태를 저장하지 않는다)
+function drawFires(view) {
+  if (!G.fires.length) return;
+  const t = performance.now() / 1000;
+  for (const inc of G.fires) for (const id of inc.facs) {
+    const fac = R.facMap.get(id); if (!fac || fac.fire == null) continue;
+    const top = topOf(fac);
+    if (top + 2 < view.fMin || fac.floor > view.fMax) continue;
+    const x = fac.x * CW, w = fac.w * CW;
+    // 연기(맨 위층에서 피어오른다)
+    const ty = -top * FH;
+    for (let i = 0; i < fac.w * 2; i++) {
+      const s = hash3(fac.id, i, 91), life = (t * 0.28 + s * 5) % 1;
+      const px = x + s * w + (s - 0.5) * 14 * life, py = ty + 6 - life * FH * 1.5, r = 3 + life * 10;
+      ctx.fillStyle = `rgba(55,55,62,${0.42 * (1 - life)})`;
+      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let f = fac.floor; f <= top; f++) {
+      const by = -(f - 1) * FH - 2.5;
+      const g = ctx.createLinearGradient(0, by, 0, by - FH);
+      g.addColorStop(0, 'rgba(255,140,40,0.45)'); g.addColorStop(1, 'rgba(255,140,40,0)');
+      ctx.fillStyle = g; ctx.fillRect(x, by - FH + 2.5, w, FH - 2.5);
+      for (let i = 0; i < fac.w * 4; i++) {
+        const s = hash3(fac.id, i, f * 7 + 3), life = (t * (0.9 + s * 0.7) + s * 10) % 1;
+        const px = x + 2 + s * (w - 4) + Math.sin(t * 4 + i) * 1.5, py = by - life * FH * 0.78;
+        const r = (1 - life) * 4.2 + 1;
+        ctx.fillStyle = life < 0.3 ? `rgba(255,230,110,${0.95 - life})` : life < 0.6 ? `rgba(255,140,30,${0.9 - life})` : `rgba(225,55,45,${0.9 - life})`;
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+}
+// 일하는 관리 직원(청소·진화)
+function drawWorkers(view) {
+  const t = performance.now();
+  for (const job of G.jobs) {
+    if (job.state !== 'working' || job.staff == null) continue;
+    const p = R.personMap.get(job.staff); if (!p || p.state !== 'working') continue;
+    if (p.floor < view.fMin || p.floor > view.fMax) continue;
+    const px = p.x * CW, py = -(p.floor - 1) * FH - 2.5;
+    drawPerson(ctx, px, py, p.color, 0, false, personCloth(p));
+    if (job.kind === 'fire') { // 소화기 분사
+      ctx.fillStyle = '#d33'; ctx.fillRect(px + 2.5, py - 8, 2, 4);
+      for (let i = 0; i < 6; i++) {
+        const k = ((t / 400) + i / 6) % 1;
+        ctx.fillStyle = `rgba(235,245,255,${0.8 * (1 - k)})`;
+        ctx.beginPath(); ctx.arc(px + 5 + k * 16, py - 7 - Math.sin(k * 3) * 3, 1 + k * 3, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (job.kind === 'clean') { // 대걸레
+      const sw = Math.sin(t / 220) * 3;
+      ctx.strokeStyle = '#8b6b4a'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px + 2, py - 8); ctx.lineTo(px + 6 + sw, py); ctx.stroke();
+      ctx.fillStyle = '#d9d2b8'; ctx.fillRect(px + 4 + sw, py - 1.5, 5, 1.5);
+    }
+  }
+}
+// 거리의 소방차·구급차와 붉은 경광등
+function drawSirens(view) {
+  if (!R.sirens.length || view.fMin > 1) return;
+  const blink = Math.floor(performance.now() / 260) % 2;
+  let k = 0;
+  for (const s of R.sirens) {
+    if (G.time < s.from || G.time > s.until) continue;
+    const x = (GW + 1 + k * 3.1) * CW, y = -2.5; k++;
+    if (s.kind === 'fire') {
+      ctx.fillStyle = '#c62828'; rr(ctx, x, y - 13, 2.7 * CW, 10.5, 2); ctx.fill();
+      ctx.fillStyle = '#e0e0e0'; ctx.fillRect(x + 3, y - 15, 2.7 * CW - 14, 1.4); // 사다리
+      ctx.fillStyle = 'rgba(190,225,245,0.9)'; ctx.fillRect(x + 2.7 * CW - 10, y - 11, 7, 4);
+      ctx.fillStyle = '#f5d36b'; ctx.fillRect(x + 2, y - 7, 2.7 * CW - 4, 1.2);
+    } else {
+      ctx.fillStyle = '#f4f6f8'; rr(ctx, x, y - 13, 2.2 * CW, 10.5, 2); ctx.fill();
+      ctx.fillStyle = '#e53935'; ctx.fillRect(x + 1, y - 8, 2.2 * CW - 2, 1.6);
+      ctx.fillRect(x + 9, y - 12, 2, 5); ctx.fillRect(x + 7.5, y - 10.5, 5, 2);
+      ctx.fillStyle = 'rgba(190,225,245,0.9)'; ctx.fillRect(x + 2.2 * CW - 9, y - 11.5, 6.5, 4);
+    }
+    const vw = (s.kind === 'fire' ? 2.7 : 2.2) * CW;
+    ctx.fillStyle = '#1d1f24'; ctx.beginPath(); ctx.arc(x + 6, y - 1.5, 2.6, 0, Math.PI * 2); ctx.arc(x + vw - 7, y - 1.5, 2.6, 0, Math.PI * 2); ctx.fill();
+    // 경광등
+    const lx = x + vw / 2, ly = y - 14.5;
+    const col = blink ? 'rgba(255,40,40,' : (s.kind === 'fire' ? 'rgba(255,40,40,' : 'rgba(60,120,255,');
+    const g = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, 16);
+    g.addColorStop(0, col + (blink ? '0.75)' : '0.35)')); g.addColorStop(1, col + '0)');
+    ctx.fillStyle = g; ctx.fillRect(lx - 16, ly - 16, 32, 32);
+    ctx.fillStyle = blink ? '#ff3030' : '#7a1010'; ctx.fillRect(lx - 3, ly - 1, 3, 2);
+    ctx.fillStyle = blink ? '#7a1010' : (s.kind === 'fire' ? '#ff3030' : '#3a7bff'); ctx.fillRect(lx, ly - 1, 3, 2);
+  }
+}
+// 관할 띠: lo~hi층에 옅은 색 띠
+function drawServiceBand(lo, hi, color, alpha, label) {
+  const y0 = -hi * FH, y1 = -(lo - 1) * FH;
+  const rgb = hexRgb(color);
+  ctx.fillStyle = rgbCss(rgb, alpha); ctx.fillRect(-CW * 1.2, y0, (GW + 2.4) * CW, y1 - y0);
+  ctx.strokeStyle = rgbCss(rgb, 0.85); ctx.lineWidth = 1.5 / cam.zoom; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(-CW * 1.2, y0); ctx.lineTo((GW + 1.2) * CW, y0); ctx.moveTo(-CW * 1.2, y1); ctx.lineTo((GW + 1.2) * CW, y1); ctx.stroke();
+  ctx.setLineDash([]);
+  if (label) {
+    ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = rgbCss(rgb, 1); ctx.fillText(label, -CW * 1.1, y0 + 1.5);
+  }
+}
+function serviceBandLabel(T, lo, hi) { return `${T.name} 관할 ${floorLabel(lo)}~${floorLabel(hi)}`; }
+function drawServiceBands() {
+  const sel = UI.selectedId ? R.facMap.get(UI.selectedId) : null;
+  if (UI.coverView) {
+    for (const fac of R.services) {
+      const T = FT[fac.type], r = serviceRange(fac);
+      drawServiceBand(r.lo, r.hi, T.service.color, outOfService(fac) ? 0.04 : 0.1, serviceBandLabel(T, r.lo, r.hi) + (outOfService(fac) ? ' (멈춤)' : ''));
+    }
+  } else if (sel && FT[sel.type].service) {
+    const T = FT[sel.type], r = serviceRange(sel);
+    drawServiceBand(r.lo, r.hi, T.service.color, 0.13, serviceBandLabel(T, r.lo, r.hi));
   }
 }
 function drawFacilities(view, env) {
@@ -2718,7 +3891,7 @@ function drawElevatorCars(view, env) {
       for (let i = 0; i < show; i++) {
         const p = R.personMap.get(c.riders[i]);
         const px = x + 5 + (i % 3) * ((w - 10) / 2), py = y + h - 3 - (i >= 3 ? 3 : 0);
-        drawPerson(ctx, px, py, p ? p.color : i, 0, false);
+        drawPerson(ctx, px, py, p ? p.color : i, 0, false, personCloth(p));
       }
       const open = c.phase === 'door';
       ctx.fillStyle = 'rgba(160,170,188,0.85)';
@@ -2748,7 +3921,7 @@ function drawWaiting(view) {
         if (leftOK && rightOK) { side = i % 2 ? 1 : -1; idx = Math.floor(i / 2); }
         else { side = leftOK ? -1 : 1; idx = i; }
         const px = cx + side * (CW * (e.w / 2 + 0.3) + idx * CW * 0.36);
-        drawPerson(ctx, px, yb, p.color, 0, false);
+        drawPerson(ctx, px, yb, p.color, 0, false, personCloth(p));
         drawStressBubble(px, yb, p);
       }
     }
@@ -2766,14 +3939,14 @@ function drawWalkers(view) {
   for (const p of R.active) {
     if (p.state === 'climbing') {
       const cp = climberPos(p); if (!cp || cp.f + 1 < view.fMin || cp.f > view.fMax) continue;
-      drawPerson(ctx, cp.x, cp.y, p.color, p.walkPhase, true);
+      drawPerson(ctx, cp.x, cp.y, p.color, p.walkPhase, true, personCloth(p));
       drawStressBubble(cp.x, cp.y, p);
       continue;
     }
     if (p.state !== 'walking' || p.floor < view.fMin || p.floor > view.fMax) continue;
     const px = p.x * CW; if (px < view.l - 10 || px > view.r + 10) continue;
     const py = -(p.floor - 1) * FH - 2.5;
-    drawPerson(ctx, px, py, p.color, p.walkPhase, true);
+    drawPerson(ctx, px, py, p.color, p.walkPhase, true, personCloth(p));
     drawStressBubble(px, py, p);
   }
 }
@@ -2816,6 +3989,10 @@ function drawPreview(view, env) {
     }
     ctx.globalAlpha = 1;
   }
+  if (T.service) { // 관할 층 범위
+    const lo = Math.max(CONFIG.MIN_FLOOR, a.floor - CONFIG.SERVICE_RANGE), hi = Math.min(CONFIG.MAX_FLOOR, a.top + CONFIG.SERVICE_RANGE);
+    drawServiceBand(lo, hi, T.service.color, 0.13, serviceBandLabel(T, lo, hi));
+  }
   const x = a.x * CW, y = -a.top * FH, w = a.w * CW, h = (a.top - a.floor + 1) * FH;
   ctx.fillStyle = res.ok ? 'rgba(60,210,110,0.3)' : 'rgba(235,60,65,0.38)';
   ctx.fillRect(x, y, w, h);
@@ -2832,22 +4009,26 @@ function drawSelection() {
 function drawFloorLabels(view) {
   const z = cam.zoom;
   const top = Math.min(CONFIG.MAX_FLOOR, Math.max(R.maxFloor + 2, 3));
+  // 아래로는 지어진 가장 낮은 층의 한 층 아래까지(건설 중에는 최저 지하층까지), 지하는 늘 B1부터
+  const low = UI.tool && FT[UI.tool] ? CONFIG.MIN_FLOOR : Math.max(CONFIG.MIN_FLOOR, Math.min(0, R.minFloor - 1));
   const step = z * FH >= 16 ? 1 : 5;
   const sx = worldToScreen(-0.3 * CW, 0).x;
   if (sx < 14) return;
   ctx.font = '600 11px -apple-system,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-  for (let f = Math.max(1, view.fMin); f <= Math.min(top, view.fMax); f++) {
-    if (f !== 1 && f % step) continue;
+  for (let f = Math.max(low, view.fMin); f <= Math.min(top, view.fMax); f++) {
+    if (f > 1 && f % step) continue;
     const sy = worldToScreen(0, -(f - 0.5) * FH).y;
-    ctx.fillStyle = 'rgba(10,14,30,0.55)'; ctx.fillText(f + 'F', sx + 1, sy + 1);
-    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText(f + 'F', sx, sy);
+    const label = floorLabel(f);
+    ctx.fillStyle = 'rgba(10,14,30,0.55)'; ctx.fillText(label, sx + 1, sy + 1);
+    ctx.fillStyle = f <= 0 ? 'rgba(255,226,180,0.92)' : 'rgba(255,255,255,0.88)'; ctx.fillText(label, sx, sy);
   }
 }
 function drawPreviewLabel() {
   const pv = UI.preview; if (!pv || !pv.res || !pv.res.area) return;
   const res = pv.res, a = res.area, T = FT[pv.typeKey];
   const p = worldToScreen((a.x + a.w / 2) * CW, -a.top * FH);
-  const text = res.ok ? `${T.name} · ${fmtMoney(res.cost)}` : res.reason;
+  const where = floorRange(a.floor, a.top);
+  const text = res.ok ? `${T.name} · ${where} · ${fmtMoney(res.cost)}` : `${where} · ${res.reason}`;
   ctx.font = 'bold 13px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const tw = ctx.measureText(text).width + 18;
   const lx = clamp(p.x, tw / 2 + 4, VW - tw / 2 - 4), ly = clamp(p.y - 16, 16, VH - 16);
@@ -2869,10 +4050,14 @@ function render(ts) {
   drawGround(view, env);
   if (UI.tool && FT[UI.tool]) drawBuildGrid(view);
   drawFacilities(view, env);
+  drawFires(view);
   drawStressOverlay(view);
+  drawServiceBands();
   drawElevatorCars(view, env);
   drawWaiting(view);
   drawWalkers(view);
+  drawWorkers(view);
+  drawSirens(view);
   drawPreview(view, env);
   drawSelection();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -3075,6 +4260,10 @@ function renderTools() {
   sv.id = 'stressBtn';
   sv.classList.toggle('on', UI.stressView);
   sv.addEventListener('click', toggleStressView);
+  const cv2 = make('관할 보기', UI.coverView ? '켜짐' : '꺼짐', 'linear-gradient(90deg,#4f8cff,#ff5d73,#3ecf9a)', '보안실·의료실·청소실의 관할 층 범위를 색 띠로');
+  cv2.id = 'coverBtn';
+  cv2.classList.toggle('on', UI.coverView);
+  cv2.addEventListener('click', toggleCoverView);
   box.querySelectorAll('.tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === UI.tool));
   box.scrollLeft = 0;
 }
@@ -3082,6 +4271,12 @@ function toggleStressView() {
   UI.stressView = !UI.stressView;
   const b = $('stressBtn');
   if (b) { b.classList.toggle('on', UI.stressView); b.querySelector('.pr').textContent = UI.stressView ? '켜짐' : '꺼짐'; }
+}
+function toggleCoverView() {
+  UI.coverView = !UI.coverView;
+  const b = $('coverBtn');
+  if (b) { b.classList.toggle('on', UI.coverView); b.querySelector('.pr').textContent = UI.coverView ? '켜짐' : '꺼짐'; }
+  if (UI.coverView && !R.services.size) toast('아직 관리 시설이 없습니다 — 관리 탭에서 보안실·의료실·청소실을 지어 보세요');
 }
 function setTool(t) {
   if (UI.tool === t) t = null;
@@ -3124,17 +4319,23 @@ $('buildCancel').addEventListener('click', function () { UI.preview = null; upda
 function openInfo(fac) {
   UI.sheet = { mode: 'info', id: fac.id, btns: null }; UI.selectedId = fac.id;
   const box = $('sheetBtns'); box.innerHTML = '';
-  if (FT[fac.type].isElevator) {
-    // 버튼은 한 번만 만들고 renderSheet에서 글자와 사용 가능 여부만 바꾼다(다시 만들면 누르는 중에 사라진다)
-    const mk = fn => {
-      const b = document.createElement('button'); b.className = 'btn';
-      b.addEventListener('click', () => { fn(fac.id); renderSheet(); updateUI(); });
-      box.appendChild(b); return b;
-    };
-    UI.sheet.btns = {
+  const T = FT[fac.type];
+  // 버튼은 한 번만 만들고 renderSheet에서 글자와 사용 가능 여부만 바꾼다(다시 만들면 누르는 중에 사라진다)
+  const mk = fn => {
+    const b = document.createElement('button'); b.className = 'btn';
+    b.addEventListener('click', () => { fn(fac.id); renderSheet(); updateUI(); });
+    box.appendChild(b); return b;
+  };
+  UI.sheet.btns = {};
+  if (T.isElevator) {
+    Object.assign(UI.sheet.btns, {
       add: mk(addCar), remove: mk(removeCar),
       up: mk(id => extendShaft(id, 1)), down: mk(id => extendShaft(id, -1)),
-    };
+    });
+  }
+  if (isFlammable(T)) { // 손상되면 보이는 수리 버튼
+    UI.sheet.btns.repair = mk(repairFacility);
+    UI.sheet.btns.repair.classList.add('primary');
   }
   renderSheet();
   $('sheet').classList.remove('hidden');
@@ -3151,8 +4352,10 @@ function openDemolish(fac) {
     if (occ) for (const id of occ) if (!fac.tenants || fac.tenants.indexOf(id) < 0) people++; // 매장 손님
     if (T.isElevator) people += ridersCount(fac) + waitingCount(fac);
     if (T.isStair) for (const q of R.active) if (q.state === 'climbing' && climbStairId(q) === fac.id) people++;
-    p.textContent = `${fac.floor}층${topOf(fac) !== fac.floor ? '~' + topOf(fac) + '층' : ''}의 ${T.name}을(를) 철거할까요? 환불은 없습니다.` +
-      (people ? ` 안에 있던 ${people}명은 빌딩 밖으로 나갑니다.` : '');
+    p.textContent = `${floorRange(fac.floor, topOf(fac))}의 ${T.name}을(를) 철거할까요? 환불은 없습니다.` +
+      (people ? ` 안에 있던 ${people}명은 빌딩 밖으로 나갑니다.` : '') +
+      (T.service ? ` ${T.service.staffLabel}과 맡은 일도 함께 정리됩니다.` : '') +
+      (T.parking && parkedCount(fac) ? ` 세워 둔 차 ${parkedCount(fac)}대는 사라지고 주인은 거리로 드나듭니다.` : '');
   } else p.textContent = chk.reason;
   body.appendChild(p);
   const btns = $('sheetBtns'); btns.innerHTML = '';
@@ -3181,16 +4384,16 @@ function describeFacility(fac) {
   if (T.isElevator) {
     const S = T.spec; const n = topOf(fac) - fac.floor + 1;
     rows.push(['종류', T.express ? `급행 엘리베이터 · 정원 ${S.CAPACITY} · 층 사이 ${S.FLOOR_TIME_MIN}분` : `일반 엘리베이터 · 정원 ${S.CAPACITY} · 층 사이 ${S.FLOOR_TIME_MIN}분`]);
-    rows.push(['운행 구간', `${fac.floor}층 ~ ${topOf(fac)}층 (${n}개 층${S.MAX_SPAN ? ' / 최대 ' + S.MAX_SPAN : ''})`]);
-    if (T.express) rows.push(['서는 층', stopFloors(fac).map(f => f + '층').join(', ')]);
+    rows.push(['운행 구간', `${floorLabel(fac.floor)} ~ ${floorLabel(topOf(fac))} (${n}개 층${S.MAX_SPAN ? ' / 최대 ' + S.MAX_SPAN : ''})`]);
+    if (T.express) rows.push(['서는 층', stopFloors(fac).map(floorLabel).join(', ')]);
     rows.push(['칸 수', `${fac.cars.length} / ${CONFIG.MAX_CARS_PER_SHAFT}대`]);
     const carTxt = fac.cars.map((c, i) => {
       const ph = c.phase === 'door' ? '문' : c.phase === 'move' ? (c.dir > 0 ? '↑' : '↓') : '·';
-      return `${i + 1}호 ${c.floor}층${ph} ${c.riders.length}명`;
+      return `${i + 1}호 ${floorLabel(c.floor)}${ph} ${c.riders.length}명`;
     });
     rows.push(['칸 위치', carTxt.join(' / ')]);
     const parts = [];
-    for (const k of Object.keys(fac.waiting).sort((a, b) => b - a)) if (fac.waiting[k].length) parts.push(`${k}층 ${fac.waiting[k].length}`);
+    for (const k of Object.keys(fac.waiting).sort((a, b) => b - a)) if (fac.waiting[k].length) parts.push(`${floorLabel(Number(k))} ${fac.waiting[k].length}`);
     rows.push(['대기 인원', `${waitingCount(fac)}명` + (parts.length ? ` (${parts.slice(0, 6).join(', ')}${parts.length > 6 ? ' …' : ''})` : '')]);
     const st = fac.stats || newWaitStats();
     rows.push(['오늘 평균 대기', st.n ? `${(st.sum / st.n).toFixed(1)}분 (${st.n}명 탑승)` : '아직 없음']);
@@ -3198,15 +4401,15 @@ function describeFacility(fac) {
     rows.push(['오늘 최장 대기', mx > 0 ? `${mx.toFixed(1)}분` : '아직 없음']);
     rows.push(['하루 운영비', `-${fmtMoney(facDailyExpense(fac))} (칸 ${fac.cars.length}대 × ${fmtMoney(S.DAILY_COST)})`]);
     const up = shaftExtendCheck(fac, 1), dn = shaftExtendCheck(fac, -1);
-    rows.push(['위로 늘리기', up.ok ? `가능 · ${up.nf}층까지 (${fmtMoney(up.cost)})` : `불가 — ${up.reason}`, up.ok ? '' : 'warn']);
-    rows.push(['아래로 늘리기', dn.ok ? `가능 · ${dn.nf}층까지 (${fmtMoney(dn.cost)})` : `불가 — ${dn.reason}`, dn.ok ? '' : 'warn']);
+    rows.push(['위로 늘리기', up.ok ? `가능 · ${floorLabel(up.nf)}까지 (${fmtMoney(up.cost)})` : `불가 — ${up.reason}`, up.ok ? '' : 'warn']);
+    rows.push(['아래로 늘리기', dn.ok ? `가능 · ${floorLabel(dn.nf)}까지 (${fmtMoney(dn.cost)})` : `불가 — ${dn.reason}`, dn.ok ? '' : 'warn']);
   } else if (T.isStair) {
-    rows.push(['잇는 층', `${fac.floor}층 ↔ ${fac.floor + 1}층`]);
+    rows.push(['잇는 층', `${floorLabel(fac.floor)} ↔ ${floorLabel(fac.floor + 1)}`]);
     rows.push(['걸리는 시간', `오르기 ${CONFIG.STAIR.UP_MIN_PER_FLOOR}분 · 내려가기 ${CONFIG.STAIR.DOWN_MIN_PER_FLOOR}분`]);
     rows.push(['오늘 이용 인원', `${fac.usesToday || 0}명`]);
     rows.push(['역할', T.role]);
   } else if (T.tenancy) {
-    rows.push(['위치', `${fac.floor}층`]);
+    rows.push(['위치', floorLabel(fac.floor)]);
     let status;
     if (fac.status === 'occupied') status = '입주';
     else if (fac.reason) status = `공실 — ${fac.reason}`;
@@ -3228,10 +4431,14 @@ function describeFacility(fac) {
       rows.push(['불만 일수', `${fac.unhappyDays || 0}일 (평균 ${SC.UNHAPPY_AT} 이상인 날이 ${SC.EVICT_DAYS}일 이어지면 퇴거)`]);
       if ((fac.unhappyDays || 0) >= SC.WARN_DAYS) rows.push(['경고', '⚠ 불만이 커서 내일 퇴거할 수 있음', 'warn']);
       else if (s >= SC.UNHAPPY_AT) rows.push(['경고', '스트레스가 높아 불만이 쌓이는 중', 'warn']);
+      const np = noParkCount(fac);
+      if (np) rows.push(['오늘 스트레스 이유', `주차할 곳 없음 ${np}명`, 'warn']);
     }
   } else if (T.store) {
     const S = T.store, SL = CONFIG.STORE_LEAVE;
-    rows.push(['위치', `${fac.floor}층${topOf(fac) !== fac.floor ? '~' + topOf(fac) + '층 (높이 ' + (topOf(fac) - fac.floor + 1) + '개 층, ' + fac.floor + '층으로 드나듦)' : ''}`]);
+    rows.push(['위치', topOf(fac) !== fac.floor
+      ? `${floorRange(fac.floor, topOf(fac))} (높이 ${topOf(fac) - fac.floor + 1}개 층, ${floorLabel(fac.floor)}으로 드나듦)`
+      : floorLabel(fac.floor) + (fac.floor === 0 ? ' (지하 상가)' : '')]);
     const st = storeState(fac);
     let status;
     if (fac.status === 'occupied') status = st === 'open' ? '영업 중' : st === 'entry' ? '입장 중' : st === 'showing' ? '상영 중 (입장 마감)' : '문 닫음 (영업 시간 아님)';
@@ -3240,14 +4447,16 @@ function describeFacility(fac) {
     else status = '공실';
     rows.push(['상태', status]);
     if (fac.status === 'occupied' && fac.reason) rows.push(['바깥 손님', `오지 않음 — ${fac.reason}`, 'warn']);
+    if (fac.closedUntil != null && G.time < fac.closedUntil) rows.push(['위생 문제', `휴업 중 — ${dayIndex(fac.closedUntil) + 1}일차 ${fmtHM(minuteOfDay(fac.closedUntil))}에 다시 엶`, 'warn']);
+    if (fac.theftDay === dayIndex(G.time)) rows.push(['도난', `오늘 도난 — 오늘 매출 ${Math.round(INC.THEFT_RATE * 100)}%만 정산`, 'warn']);
     rows.push([S.shows ? '상영 시각' : '영업 시간', storeHoursText(S)]);
     rows.push(['지금 손님', `${fac.inside || 0} / ${S.capacity}명`]);
     if (S.shows) {
       rows.push(['다음 상영', fac.status === 'occupied' ? nextShowText(fac) : '-']);
       rows.push(['지난 상영 관객', fac.lastAudience != null ? `${fac.lastAudience}명` : '아직 없음']);
     }
-    const n = fac.todayCustomers || 0;
-    rows.push(['오늘 손님·매출', `${n}명 · +${fmtMoney(n * S.spend)} (1인 ${fmtMoney(S.spend)})`]);
+    const n = fac.todayCustomers || 0, tm = fac.theftDay === dayIndex(G.time) ? INC.THEFT_RATE : 1;
+    rows.push(['오늘 손님·매출', `${n}명 · +${fmtMoney(n * S.spend * tm)} (1인 ${fmtMoney(S.spend)}${tm < 1 ? ', 도난으로 절반' : ''})`]);
     rows.push(['최근 3일 손님', fac.hist && fac.hist.length ? fac.hist.map(v => v + '명').join(' · ') : '아직 없음']);
     rows.push(['최소 기준', `하루 ${S.minDaily}명 — 못 미치는 날이 ${SL.LEAVE_DAYS}일 이어지면 업체가 나감`]);
     if (fac.status === 'occupied' && (fac.lowDays || 0) > 0) {
@@ -3255,11 +4464,18 @@ function describeFacility(fac) {
     }
   } else if (T.hotel) {
     const H = T.hotel, HC = CONFIG.HOTEL;
-    rows.push(['위치', `${fac.floor}층`]);
+    rows.push(['위치', floorLabel(fac.floor)]);
     let status, warn = '';
     if (fac.status === 'occupied') status = `투숙 중 (${fac.tenants.length}명, 지금 방에 ${fac.inside || 0}명)`;
-    else if (fac.status === 'cleaning') status = `청소 중 (${fac.cleanUntil != null ? fmtHM(minuteOfDay(fac.cleanUntil)) + '까지' : '-'})`;
-    else if (fac.reason) { status = `빈방 — 손님이 올 수 없음: ${fac.reason}`; warn = 'warn'; }
+    else if (fac.status === 'cleaning') {
+      const j = findJob(fac.cleanJob);
+      status = `청소원이 청소 중${j && j.until != null ? ` (${fmtHM(minuteOfDay(j.until))}까지)` : ''}`;
+    } else if (fac.status === 'cleanWait') {
+      if (outOfService(fac)) status = '청소 대기 — 수리한 뒤에 청소';
+      else if (fac.cleanExtAt != null) status = `청소 대기 — 외부 업체가 ${fmtHM(minuteOfDay(fac.cleanExtAt))}쯤 청소 (${fmtMoney(HC.OUTSIDE_CLEAN_COST)})`;
+      else if (fac.cleanJob != null) { const j = findJob(fac.cleanJob); status = j && j.staff != null ? '청소 대기 — 청소원이 오는 중' : '청소 대기 — 남는 청소원을 기다리는 중'; }
+      else status = '청소 대기';
+    } else if (fac.reason) { status = `빈방 — 손님이 올 수 없음: ${fac.reason}`; warn = 'warn'; }
     else status = '빈방';
     rows.push(['상태', status, warn]);
     if (fac.status === 'occupied' && fac.checkoutAt != null) rows.push(['체크아웃', `${dayIndex(fac.checkoutAt) + 1}일차 ${fmtHM(minuteOfDay(fac.checkoutAt))}쯤`]);
@@ -3270,16 +4486,51 @@ function describeFacility(fac) {
     const h7 = fac.hist7 || [];
     const sum = h7.reduce((a, b) => a + b, 0);
     rows.push(['최근 7일 투숙률', h7.length ? `${Math.round(sum / h7.length * 100)}% (${h7.length}일 가운데 ${sum}일)` : '아직 없음']);
+    rows.push(['청소', covered('janitor', fac.floor) ? `관할 청소실 있음 — 청소원이 ${HC.CLEAN_WORK_MIN}분 청소` : `관할 청소실 없음 — 외부 업체가 ${HC.OUTSIDE_CLEAN_DELAY_MIN / 60}시간 뒤 청소(객실당 ${fmtMoney(HC.OUTSIDE_CLEAN_COST)})`]);
     if (fac.status === 'occupied') {
       const s = facStress(fac);
       rows.push(['평균 스트레스', { text: `${Math.round(s)} / ${SC.MAX}`, bar: s / SC.MAX, color: stressColor(s, 1) }]);
+      const np = noParkCount(fac);
+      if (np) rows.push(['오늘 스트레스 이유', `주차할 곳 없음 ${np}명`, 'warn']);
     }
+  } else if (T.service) {
+    const SV = T.service, r0 = serviceRange(fac);
+    rows.push(['위치', floorLabel(fac.floor)]);
+    rows.push(['관할', `${floorLabel(r0.lo)} ~ ${floorLabel(r0.hi)} (위아래 ${CONFIG.SERVICE_RANGE}개 층)${outOfService(fac) ? ' — 멈춤' : ''}`, outOfService(fac) ? 'warn' : '']);
+    const staff = fac.tenants.map(id => R.personMap.get(id)).filter(Boolean);
+    const out = staff.filter(p => p.job != null).length;
+    rows.push([SV.staffLabel, `${staff.length}명 (대기 ${staff.length - out} · 출동 ${out})`]);
+    let waiting = 0;
+    for (const j of G.jobs) if (j.svc === fac.type && j.staff == null && j.floor >= r0.lo && j.floor <= r0.hi) waiting++;
+    rows.push(['기다리는 일', waiting ? `${waiting}건 (남는 직원이 생기면 차례로)` : '없음']);
+    rows.push(['하는 일', T.role]);
+    rows.push(['하루 운영비', `-${fmtMoney(SV.DAILY_COST)}`]);
+  } else if (T.parking) {
+    rows.push(['위치', floorLabel(fac.floor)]);
+    rows.push(['주차면', `${parkedCount(fac)} / ${(fac.slots || []).length}대 사용 중`]);
+    rows.push(['오늘 이용', `${fac.usesToday || 0}대`]);
+    rows.push(['오늘 주차 요금', `+${fmtMoney(fac.feeToday || 0)} (바깥 손님 1대 ${fmtMoney(PK.FEE)})`]);
+    rows.push(['하루 운영비', `-${fmtMoney(PK.DAILY_COST)}`]);
+    if (G.noParkToday) rows.push(['빌딩 전체', `오늘 빈 주차면이 없어 거리로 드나든 사람 ${G.noParkToday}명`, 'warn']);
   } else {
-    rows.push(['위치', `${fac.floor}층 · ${fac.x + 1}번째 칸`]);
+    rows.push(['위치', `${floorLabel(fac.floor)} · ${fac.x + 1}번째 칸`]);
     rows.push(['역할', T.role || '-']);
     rows.push(['하루 수입', '0만']);
   }
+  // 화재·손상·관할(입주 시설과 매장)
+  if (fac.fire != null) rows.push(['화재', '🔥 불타는 중 — 이 층과 위아래 층 사람들이 대피 중', 'warn']);
+  else if (fac.damagedAt != null) {
+    const left = INC.DAMAGE_LEAVE_DAYS * 1440 - (G.time - fac.damagedAt);
+    rows.push(['손상', `화재로 손상 — 수입 없음 · 입주자 출입 불가 · 수리비 ${fmtMoney(repairCost(fac))}` +
+      (fac.damageLeft ? ' · 입주자가 이미 떠남' : left > 0 ? ` · ${Math.ceil(left / 60)}시간 안에 고치지 않으면 입주자가 떠남` : ''), 'warn']);
+  }
+  if (T.tenancy || T.store || T.hotel) rows.push(['관할', coverText(fac.floor)]);
   return { title: T.name, rows };
+}
+function noParkCount(fac) {
+  const d = dayIndex(G.time); let n = 0;
+  for (const id of fac.tenants || []) { const p = R.personMap.get(id); if (p && p.stressNote && dayIndex(p.stressNote.at) === d) n++; }
+  return n;
 }
 function renderSheet() {
   if (!UI.sheet || UI.sheet.mode !== 'info') return;
@@ -3304,7 +4555,16 @@ function renderSheet() {
   }
   const body = $('sheetBody'); body.innerHTML = ''; body.appendChild(table);
   const bt = UI.sheet.btns;
-  if (bt && FT[fac.type].isElevator) {
+  if (bt && bt.repair) {
+    const damaged = fac.damagedAt != null;
+    bt.repair.classList.toggle('hidden', !damaged);
+    if (damaged) {
+      const cost = repairCost(fac);
+      bt.repair.textContent = `수리 (시설 가격의 ${Math.round(INC.REPAIR_RATE * 100)}% · ${fmtMoney(cost)})`;
+      bt.repair.disabled = G.money < cost;
+    }
+  }
+  if (bt && bt.add && FT[fac.type].isElevator) {
     const add = carAddCheck(fac);
     bt.add.textContent = fac.cars.length >= CONFIG.MAX_CARS_PER_SHAFT ? `칸 추가 (최대 ${CONFIG.MAX_CARS_PER_SHAFT}대)` : `칸 추가 (${fmtMoney(add.cost)})`;
     bt.add.disabled = !add.ok;
@@ -3344,10 +4604,32 @@ function updateUI() {
   if (UI.preview) { UI.preview.res = validatePlacement(UI.preview.typeKey, UI.preview.args); updateBuildBar(); }
   if (UI.sheet && UI.sheet.mode === 'info') renderSheet();
   if (UI.sheet && !R.facMap.get(UI.sheet.id)) closeSheet();
+  updateFireBar();
 }
 document.querySelectorAll('#speedBtns .btn').forEach(b => b.addEventListener('click', () => {
   UI.speed = Number(b.dataset.speed); updateUI();
 }));
+// 화재 중에는 화면 위쪽에 '🔥 n층 화재 — 현장 보기' 띠
+function updateFireBar() {
+  const bar = $('fireBar');
+  const inc = G.fires.length ? G.fires[G.fires.length - 1] : null;
+  const loc = inc ? fireLocation(inc) : null;
+  if (!inc || !loc) {
+    if (!bar.classList.contains('hidden')) { bar.classList.add('hidden'); stage.classList.remove('fire'); }
+    return;
+  }
+  bar.dataset.floor = String(loc.floor);
+  setText('fireBar', `🔥 ${floorLabel(loc.floor)} 화재 — 현장 보기${G.fires.length > 1 ? ` (화재 ${G.fires.length}곳)` : ''}`);
+  if (bar.classList.contains('hidden')) { bar.classList.remove('hidden'); stage.classList.add('fire'); }
+}
+$('fireBar').addEventListener('click', function () {
+  const f = Number(this.dataset.floor);
+  if (!isFinite(f)) return;
+  cam.x = GW * CW / 2;
+  cam.y = -(f - 0.5) * FH;
+  if (cam.zoom < 0.9) cam.zoom = 0.9;
+  clampCam();
+});
 
 /* 모달 */
 function openModal(title, bodyHtml, buttons) {
@@ -3374,10 +4656,19 @@ function openMenu() {
   let info = `<p>오늘 0시 정산 예상: 수입 +${fmtMoney(t.income)} (매장 매출 ${fmtMoney(t.items.storeSales)} 포함) / 지출 -${fmtMoney(t.expense)}`;
   info += `<br>오늘 이미 받은 돈: 입주금 +${fmtMoney(L.moveIn || 0)} · 숙박비 +${fmtMoney(L.lodging || 0)}`;
   if (G.lastSettle) info += `<br>지난 정산(${G.lastSettle.day}일차): +${fmtMoney(G.lastSettle.income)} / -${fmtMoney(G.lastSettle.expense)}`;
+  info += `<br>오늘 바로 오간 돈: 주차 요금 +${fmtMoney(L.parkFee || 0)} · 외부 청소비 -${fmtMoney(L.extClean || 0)} · 소방·수리비 -${fmtMoney(L.repair || 0)}`;
   info += `<br>바깥 손님 ${R.visitorCount} / ${CONFIG.VISITOR.MAX}명`;
+  if (G.fires.length) info += `<br><b style="color:#ff9d9f">🔥 진행 중인 화재 ${G.fires.length}곳</b>`;
   info += '</p><p style="font-size:12px;color:#9aa4c0">게임 1시간마다 자동 저장됩니다. Safari는 오래 쓰지 않으면 저장을 지울 수 있으니 가끔 저장 코드를 백업해 두세요.</p>';
   openModal('메뉴', info, [
     { label: '어제 정산 내역', onClick: openLedger },
+    { label: `사건 기록 (${G.incidentLog.length}건)`, onClick: openIncidentLog },
+    { label: `사건·사고: ${G.incidentsOn ? '켜짐' : '꺼짐'}`, cls: G.incidentsOn ? 'on' : '', onClick: () => {
+      G.incidentsOn = !G.incidentsOn;
+      saveGame();
+      toast(G.incidentsOn ? '사건·사고가 일어납니다' : '사건·사고가 일어나지 않습니다(진행 중인 화재는 계속됩니다)');
+      openMenu();
+    } },
     { label: '지금 저장', onClick: () => { saveGame(true); closeModal(); } },
     { label: '저장 코드 내보내기', onClick: openExport },
     { label: '저장 코드 가져오기', onClick: openImport },
@@ -3405,9 +4696,29 @@ function openLedger() {
     html = `<p>${Y.day}일차(${wd}) 하루 내역</p>` +
       `<table class="ltable"><thead><tr><th>항목</th><th class="num">수입</th><th class="num">지출</th></tr></thead><tbody>${rows}</tbody></table>` +
       `<p>순이익 <b class="${net >= 0 ? 'in' : 'out'}">${net >= 0 ? '+' : ''}${fmtMoney(net)}</b></p>` +
-      '<p style="font-size:12px;color:#9aa4c0">입주금은 입주할 때, 숙박비는 체크아웃할 때 받고, 나머지는 0시에 정산합니다.</p>';
+      '<p style="font-size:12px;color:#9aa4c0">입주금은 입주할 때, 숙박비는 체크아웃할 때, 주차 요금은 주차할 때 받습니다. 외부 청소비와 소방·수리비는 생길 때 바로 나가고, 나머지는 0시에 정산합니다.</p>';
   }
   openModal('어제 정산 내역', html, [
+    { label: '메뉴로', onClick: openMenu },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+function escHtml(s) { return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+// 최근 사건 30건: 시각, 층, 내용, 결과
+function openIncidentLog() {
+  const list = G.incidentLog || [];
+  let html;
+  if (!list.length) html = '<p>아직 사건이 없습니다.</p>';
+  else {
+    let rows = '';
+    for (const e of list) {
+      rows += `<tr><td class="num">${dayIndex(e.t) + 1}일차<br>${fmtHM(minuteOfDay(e.t))}</td><td>${escHtml(floorLabel(e.floor))}</td>` +
+        `<td>${escHtml(e.text)}</td><td class="res">${escHtml(e.result || '-')}</td></tr>`;
+    }
+    html = `<table class="ltable log"><thead><tr><th>시각</th><th>층</th><th>내용</th><th>결과</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  html += `<p style="font-size:12px;color:#9aa4c0">사건·사고 설정: ${G.incidentsOn ? '켜짐' : '꺼짐'} · 최근 ${INC.LOG_MAX}건까지 남깁니다.</p>`;
+  openModal('사건 기록', html, [
     { label: '메뉴로', onClick: openMenu },
     { label: '닫기', onClick: closeModal },
   ]);
@@ -3466,6 +4777,7 @@ function buildSaveData() {
     savedAt: Date.now(),
     money: G.money, time: G.time, nextId: G.nextId, lastSettle: G.lastSettle,
     ledger: G.ledger, yesterday: G.yesterday,
+    jobs: G.jobs, fires: G.fires, incidentLog: G.incidentLog, incidentsOn: G.incidentsOn, fireAt: G.fireAt, noParkToday: G.noParkToday,
     cam: { x: cam.x, y: cam.y, zoom: cam.zoom },
     facilities: Array.from(R.facMap.values()),
     // 바깥 손님은 저장하지 않는다(불러올 때 엘리베이터 목록에서도 빠진다)
@@ -3526,6 +4838,27 @@ function migrateSave(data) {
     data.yesterday = null;
     v = 3;
   }
+  if (v === 3) {
+    // v3 → v4: 사람의 차 여부·주차 위치·응급 상태, 시설의 손상·휴업·도난, 화재·관리 직원 일·사건 기록·사건 켜기 설정
+    for (const p of Array.isArray(data.people) ? data.people : []) {
+      if (!p || typeof p !== 'object') continue;
+      p.hasCar = Math.random() < (PK.CAR_CHANCE[p.role] || 0); // 역할별 확률로 정한다(지금 빌딩 안에 있어도 주차는 안 한 상태)
+      p.parkedAt = null; p.parkSlot = -1;
+      p.collapsed = null; p.treating = false; p.job = null; p.svc = null; p.stressNote = null;
+    }
+    for (const f of Array.isArray(data.facilities) ? data.facilities : []) {
+      if (!f || typeof f !== 'object') continue;
+      f.fire = null; f.damagedAt = null; f.damageLeft = false;
+      f.closedUntil = null; f.theftAt = null; f.theftDay = null;
+      if (f.type === 'hotelRoom' || f.type === 'hotelSuite') {
+        if (f.status === 'cleaning') f.status = 'cleanWait'; // 옛 '청소 중'(고정 3시간)은 '청소 대기'로
+        delete f.cleanUntil; f.cleanJob = null; f.cleanExtAt = null;
+      }
+    }
+    data.jobs = []; data.fires = []; data.incidentLog = [];
+    data.incidentsOn = true; data.fireAt = null; data.noParkToday = 0;
+    v = 4;
+  }
   data.version = v;
   return data;
 }
@@ -3548,13 +4881,40 @@ function loadFromData(raw) {
   const data = migrateSave(raw);
   if (!Array.isArray(data.facilities) || !Array.isArray(data.people) || typeof data.time !== 'number') throw new Error('저장 형식이 올바르지 않습니다');
   resetRuntime();
+  const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
   G = {
     money: Number(data.money) || 0, time: data.time, nextId: Number(data.nextId) || 1,
     lastSettle: data.lastSettle || null, nextVacancyCheck: data.time,
     ledger: newLedger(), yesterday: data.yesterday && typeof data.yesterday === 'object' ? data.yesterday : null,
+    jobs: [], fires: [], incidentLog: [],
+    incidentsOn: data.incidentsOn !== false, fireAt: num(data.fireAt), noParkToday: Number(data.noParkToday) || 0,
   };
   if (data.ledger && typeof data.ledger === 'object') for (const it of LEDGER_ITEMS) G.ledger[it.key] = Number(data.ledger[it.key]) || 0;
   let maxId = 0;
+  // 사건 기록
+  for (const e of Array.isArray(data.incidentLog) ? data.incidentLog : []) {
+    if (!e || typeof e !== 'object' || G.incidentLog.length >= INC.LOG_MAX) continue;
+    const id = Number(e.id) || 0;
+    G.incidentLog.push({ id, t: Number(e.t) || 0, floor: typeof e.floor === 'number' ? e.floor : 1, text: String(e.text || ''), result: String(e.result || '') });
+    maxId = Math.max(maxId, id);
+  }
+  // 관리 직원 일 — 맡은 직원은 불러온 뒤 다시 정한다
+  for (const j of Array.isArray(data.jobs) ? data.jobs : []) {
+    if (!j || typeof j !== 'object' || typeof j.id !== 'number' || !JOB_SVC[j.kind]) continue;
+    G.jobs.push({ id: j.id, kind: j.kind, svc: JOB_SVC[j.kind], target: j.target, floor: typeof j.floor === 'number' ? j.floor : 1, x: Number(j.x) || 0,
+      staff: null, state: 'open', until: null, createdAt: num(j.createdAt) != null ? j.createdAt : data.time, noRouteSince: null });
+    maxId = Math.max(maxId, j.id);
+  }
+  // 진행 중인 화재 — 타는 시설 목록은 시설을 불러오며 다시 만든다
+  for (const o of Array.isArray(data.fires) ? data.fires : []) {
+    if (!o || typeof o !== 'object' || typeof o.id !== 'number') continue;
+    const inc = { id: o.id, floor: typeof o.floor === 'number' ? o.floor : 1, startedAt: num(o.startedAt) != null ? o.startedAt : data.time,
+      mode: o.mode === 'dept' ? 'dept' : 'guard', deptAt: num(o.deptAt), job: num(o.job), facs: [], burnt: Number(o.burnt) || 0,
+      logId: Number(o.logId) || 0, guardOnSite: false };
+    if (inc.mode === 'dept' && inc.deptAt == null) inc.deptAt = data.time + INC.FIRE_DEPT_DELAY_MIN;
+    G.fires.push(inc);
+    maxId = Math.max(maxId, o.id);
+  }
   for (const f of data.facilities) {
     if (!f || !FT[f.type] || typeof f.id !== 'number') continue;
     const T = FT[f.type];
@@ -3571,7 +4931,7 @@ function loadFromData(raw) {
       if (!f.cars.length) f.cars.push(newCar(f));
       for (const c of f.cars) {
         c.riders = Array.isArray(c.riders) ? c.riders : [];
-        c.floor = clamp(Math.round(c.floor || f.floor), f.floor, f.top);
+        c.floor = clamp(Math.round(typeof c.floor === 'number' && isFinite(c.floor) ? c.floor : f.floor), f.floor, f.top); // B1(0층)도 그대로
         c.progress = Number(c.progress) || 0; c.dir = Math.sign(Number(c.dir) || 0); c.timer = Number(c.timer) || 0;
         if (['idle', 'move', 'door'].indexOf(c.phase) < 0) c.phase = 'idle';
         const tg = c.target;
@@ -3590,9 +4950,14 @@ function loadFromData(raw) {
       f.reletAt = typeof f.reletAt === 'number' ? f.reletAt : null;
       f.evicted = !!f.evicted;
     }
+    if (!T.tenancy && !T.store && !T.hotel && !T.service) f.status = 'none';
+    initIncidentFields(f);
+    if (f.fire != null) { const inc = findFire(f.fire); if (inc) inc.facs.push(f.id); else f.fire = null; } // 화재 기록이 없는 불은 끈다
+    if (!isFlammable(T)) { f.fire = null; f.damagedAt = null; }
     addFacility(f);
     maxId = Math.max(maxId, f.id);
   }
+  G.fires = G.fires.filter(inc => inc.facs.length); // 타는 시설이 남지 않은 화재는 끝난 것으로
   for (const p of data.people) {
     if (!p || typeof p.id !== 'number' || !PERSON_ROLES[p.role]) continue;
     if (PERSON_ROLES[p.role].transient) continue;            // 바깥 손님은 불러오지 않는다
@@ -3611,6 +4976,21 @@ function loadFromData(raw) {
     if (typeof p.stressFrom !== 'number') p.stressFrom = null;
     p.tripWalk = Number(p.tripWalk) || 0; p.tripUp = Number(p.tripUp) || 0; p.tripDown = Number(p.tripDown) || 0;
     p.stairT = clamp(Number(p.stairT) || 0, 0, 1);
+    // 차와 주차(주차면은 아래에서 실제 사람 기준으로 다시 센다), 응급 상태
+    p.hasCar = typeof p.hasCar === 'boolean' ? p.hasCar : false;
+    p.parkedAt = typeof p.parkedAt === 'number' ? p.parkedAt : null;
+    p.parkSlot = typeof p.parkSlot === 'number' ? p.parkSlot : -1;
+    const cl = p.collapsed;
+    p.collapsed = cl && typeof cl === 'object' ? { at: num(cl.at) != null ? cl.at : G.time, job: num(cl.job), ambAt: num(cl.ambAt), logId: Number(cl.logId) || 0 } : null;
+    p.treating = !!p.treating;
+    p.stressNote = p.stressNote && typeof p.stressNote === 'object' && typeof p.stressNote.at === 'number' ? p.stressNote : null;
+    p.job = null;
+    if (p.role === 'staff') { // 관리 직원은 자기 시설 안에서 다시 시작한다(맡았던 일은 다시 배정)
+      const hf = R.facMap.get(p.home);
+      if (!hf || !FT[hf.type].service) continue;
+      p.svc = hf.type; p.state = 'inside'; p.where = p.home; p.route = null; p.seg = 0; p.goal = null; p.stayUntil = null;
+      p.hasCar = false; p.parkedAt = null; p.collapsed = null; p.treating = false;
+    } else p.svc = null;
     R.personMap.set(p.id, p);
     maxId = Math.max(maxId, p.id);
   }
@@ -3656,12 +5036,15 @@ function loadFromData(raw) {
       // 방 안: 집·사무실·객실이거나 매장이어야 한다
       const at = R.facMap.get(p.where);
       p.where = null;
-      if (!at || (at.id !== p.home && !FT[at.type].store)) { lost.push(p); continue; }
+      if (!at || (at.id !== p.home && !FT[at.type].store && !FT[at.type].clinic)) { lost.push(p); continue; }
+      const col = p.collapsed, tr = p.treating;
       enterFac(p, at);
+      p.collapsed = col; p.treating = tr && !!FT[at.type].clinic;
       R.heap.push(p.nextAt, p.id);
       continue;
     }
     p.where = null;
+    p.collapsed = null; p.treating = false; // 쓰러짐·치료는 방 안에서만
     if (p.state === 'away') R.heap.push(p.nextAt, p.id);
     else if (p.state === 'walking') R.active.add(p);
     else if (p.state === 'climbing') {
@@ -3680,14 +5063,42 @@ function loadFromData(raw) {
   }
   for (const f of R.stores) R.storePrev.set(f.id, storeState(f));
   G.nextId = Math.max(G.nextId, maxId + 1);
+  // 주차면: 실제로 빌딩 안에 있고 그 주차장에 세워 둔 사람 기준으로 다시 센다
+  for (const p of R.personMap.values()) {
+    if (p.parkedAt == null) continue;
+    const pk = R.facMap.get(p.parkedAt);
+    if (!pk || !FT[pk.type].parking || p.state === 'away' || p.state === 'gone') { p.parkedAt = null; p.parkSlot = -1; continue; }
+    const i = p.parkSlot >= 0 && p.parkSlot < pk.slots.length && !pk.slots[p.parkSlot] ? p.parkSlot : pk.slots.indexOf(0);
+    if (i < 0) { p.parkedAt = null; p.parkSlot = -1; continue; }
+    pk.slots[i] = p.id; p.parkSlot = i;
+  }
+  // 관리 직원: 모자라면 채운다(3단계 저장에는 관리 시설이 없다)
+  for (const fac of R.services) {
+    const need = FT[fac.type].service.STAFF;
+    const used = new Set();
+    for (const id of fac.tenants) { const p = R.personMap.get(id); if (p) used.add(p.slot); }
+    for (let s = 0; fac.tenants.length < need && s < need * 2; s++) if (!used.has(s)) { createStaff(fac, s); used.add(s); }
+  }
+  // 일 정리: 대상이 없는 일은 지운다. 쓰러진 사람의 의료진 일이 없으면 다시 부른다
+  G.jobs = G.jobs.filter(jobValid);
+  for (const room of R.hotels) if (room.cleanJob != null && !findJob(room.cleanJob)) room.cleanJob = null;
+  for (const p of R.personMap.values()) {
+    const c = p.collapsed; if (!c) continue;
+    if (c.ambAt != null) { addSiren('amb', c.ambAt); continue; }
+    if (!findJob(c.job)) { c.job = null; dispatchMedic(p); }
+  }
+  for (const inc of G.fires) if (inc.mode === 'dept') addSiren('fire', inc.deptAt);
+  R.fireZone = fireZoneFloors();
   if (data.cam && typeof data.cam.zoom === 'number') { cam.x = data.cam.x; cam.y = data.cam.y; cam.zoom = data.cam.zoom; clampCam(); }
   else resetCamera();
   UI.preview = null; closeSheet(); updateBuildBar();
   uiCache.date = null;
 }
 function newGame() {
+  const keepIncidents = G ? G.incidentsOn !== false : true; // 사건·사고 설정은 새 게임에도 이어 간다
   resetRuntime();
   G = freshGameState();
+  G.incidentsOn = keepIncidents;
   resetCamera();
   UI.preview = null; closeSheet(); updateBuildBar();
   uiCache.date = null;
@@ -3719,8 +5130,39 @@ function openDevMenu() {
     { label: '다음 12:00으로 건너뛰기', onClick: () => { devSkipToTime(12 * 60); closeModal(); } },
     { label: '다음 18:00으로 건너뛰기', onClick: () => { devSkipToTime(18 * 60); closeModal(); } },
     { label: '모든 사람 스트레스 0', onClick: () => { devResetStress(); closeModal(); } },
+    { label: '화재 일으키기(무작위 시설)', cls: 'danger', onClick: () => { closeModal(); devFire(); } },
+    { label: '응급 환자 일으키기', onClick: () => { closeModal(); devCollapse(); } },
+    { label: '도난 일으키기', onClick: () => { closeModal(); devTheft(); } },
+    { label: '위생 문제 일으키기', onClick: () => { closeModal(); devHygiene(); } },
     { label: '닫기', onClick: closeModal },
   ]);
+}
+// 사건·사고 설정이 꺼져 있어도 개발자 메뉴로는 일으킬 수 있다
+function pickRandom(a) { return a.length ? a[randInt(0, a.length - 1)] : null; }
+function devFire() {
+  let c = fireCandidates(true);
+  if (!c.length) c = fireCandidates(false);
+  const fac = pickRandom(c);
+  if (!fac) { toast('불이 날 수 있는 시설(사무실·주거·매장·객실)이 없습니다', 'bad'); return; }
+  startFire(fac);
+}
+function devCollapse() {
+  const c = [];
+  for (const p of R.personMap.values()) if (p.state === 'inside' && p.role !== 'staff' && !p.collapsed && !p.treating) c.push(p);
+  c.sort((a, b) => curStress(b) - curStress(a));
+  const p = pickRandom(c.slice(0, Math.max(1, Math.ceil(c.length / 4)))); // 스트레스가 높은 쪽에서 고른다
+  if (!p) { toast('방 안에 있는 사람이 없습니다', 'bad'); return; }
+  collapsePerson(p);
+}
+function devTheft() {
+  const fac = pickRandom(Array.from(R.stores).filter(f => f.status === 'occupied' && !outOfService(f) && INC.THEFT_TYPES.indexOf(f.type) >= 0));
+  if (!fac) { toast('입점한 카페·식당·상가가 없습니다', 'bad'); return; }
+  doTheft(fac);
+}
+function devHygiene() {
+  const fac = pickRandom(Array.from(R.stores).filter(f => f.status === 'occupied' && !outOfService(f) && INC.HYGIENE_TYPES.indexOf(f.type) >= 0 && !(f.closedUntil != null && f.closedUntil > G.time)));
+  if (!fac) { toast('입점한(휴업 중이 아닌) 카페·식당이 없습니다', 'bad'); return; }
+  toast('⚠ ' + startHygiene(fac), 'bad', 4000);
 }
 function devSkipDay() {
   const target = (dayIndex(G.time) + 1) * 1440 + CONFIG.SIM_STEP_MIN;
