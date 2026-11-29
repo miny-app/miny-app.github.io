@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f2640">
+<title>마천루</title>
+<style>
+:root{
+  --bg:#151a2e; --panel:#1f2640; --panel2:#2b3456; --text:#eef1f8; --muted:#9aa4c0;
+  --accent:#ffb347; --ok:#3ecf7a; --bad:#ff5a5f;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{
+  margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  touch-action:manipulation;overscroll-behavior:none;-webkit-text-size-adjust:100%;
+}
+body{position:fixed;left:0;top:0;right:0;bottom:0;}
+#app{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;flex-direction:column;}
+
+/* 위쪽 상태 막대 */
+#topbar{
+  flex:none;background:var(--panel);z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.35);
+  padding:calc(env(safe-area-inset-top) + 2px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 8px);
+}
+.row{display:flex;align-items:center;gap:6px;min-height:44px;}
+#title{
+  margin:0;font-size:19px;font-weight:800;letter-spacing:1px;min-height:44px;min-width:44px;
+  display:flex;align-items:center;padding:0 4px;cursor:pointer;color:var(--accent);
+}
+.stat{font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;}
+#money{flex:1;text-align:right;font-size:16px;}
+#money.neg{color:var(--bad);}
+#pop{color:var(--muted);}
+#date{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+#date .we{color:#ff8f8f;}
+#clock{min-width:44px;}
+
+.btn{
+  min-width:44px;min-height:44px;border:0;border-radius:10px;background:var(--panel2);color:var(--text);
+  font-size:15px;font-weight:600;font-family:inherit;padding:0 12px;cursor:pointer;touch-action:manipulation;
+}
+.btn:active{filter:brightness(1.25);}
+.btn.on{background:var(--accent);color:#1b1b1b;}
+.btn.danger{background:var(--bad);color:#fff;}
+.btn.primary{background:var(--ok);color:#06240f;}
+.btn:disabled{opacity:.45;}
+.seg{display:flex;gap:4px;}
+.seg .btn{padding:0;width:44px;font-size:14px;}
+
+/* 가운데 캔버스 */
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;}
+#cv{position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;}
+#hint{
+  position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:94%;
+  background:rgba(15,20,38,.82);color:#fff;font-size:13px;padding:7px 12px;border-radius:999px;
+  pointer-events:none;text-align:center;
+}
+#toast{
+  position:absolute;top:48px;left:50%;transform:translateX(-50%);max-width:92%;
+  background:rgba(15,20,38,.92);color:#fff;font-size:15px;font-weight:700;padding:9px 16px;border-radius:12px;
+  pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;
+}
+#toast.show{opacity:1;}
+#toast.good{color:#8ff0b4;}
+#toast.bad{color:#ff9d9f;}
+
+#buildBar{
+  position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;background:rgba(20,25,45,.94);
+  padding:8px calc(env(safe-area-inset-right) + 8px) 8px calc(env(safe-area-inset-left) + 8px);
+}
+#buildBar .btn{flex:1;min-height:48px;}
+#buildBar #buildCancel{flex:0 0 96px;}
+
+#sheet{
+  position:absolute;left:0;right:0;bottom:0;max-height:58%;overflow:auto;background:rgba(24,30,52,.97);
+  border-radius:16px 16px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.4);
+  padding:10px calc(env(safe-area-inset-right) + 14px) 12px calc(env(safe-area-inset-left) + 14px);
+}
+.sheetHead{display:flex;align-items:center;gap:8px;}
+#sheetTitle{flex:1;font-size:17px;font-weight:800;}
+#sheetBody{font-size:14px;line-height:1.5;margin:6px 0 4px;}
+#sheetBody table{border-collapse:collapse;width:100%;}
+#sheetBody td{padding:3px 0;vertical-align:top;}
+#sheetBody td:first-child{color:var(--muted);width:30%;padding-right:8px;white-space:nowrap;}
+#sheetBody p{margin:6px 0;}
+.sheetBtns{display:flex;gap:8px;margin-top:8px;}
+.sheetBtns .btn{flex:1;min-height:48px;}
+.sheetBtns:empty{display:none;}
+
+/* 아래쪽 도구 막대 */
+#toolbar{flex:none;background:var(--panel);padding:6px 0 calc(env(safe-area-inset-bottom) + 6px);box-shadow:0 -2px 8px rgba(0,0,0,.3);z-index:5;}
+#tools{
+  display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  padding:0 calc(env(safe-area-inset-right) + 8px) 0 calc(env(safe-area-inset-left) + 8px);
+}
+#tools::-webkit-scrollbar{display:none;}
+.tool{
+  flex:none;min-width:76px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;border-radius:12px;padding:4px 10px;border:2px solid transparent;
+}
+.tool .sw{width:20px;height:6px;border-radius:3px;}
+.tool .nm{font-size:14px;font-weight:700;}
+.tool .pr{font-size:11px;color:var(--muted);font-weight:500;}
+.tool.on{border-color:var(--accent);background:#3d3522;}
+.toolSep{flex:none;width:1px;background:#3a4466;margin:6px 2px;}
+
+/* 모달 */
+#modal{
+  position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:20;
+  padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
+}
+.card{background:var(--panel);border-radius:16px;padding:16px;width:min(92vw,420px);max-height:100%;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5);}
+.card h2{margin:0 0 10px;font-size:18px;}
+.card p{margin:6px 0 10px;font-size:14px;line-height:1.5;color:#d7dcea;}
+.card .btns{display:flex;flex-direction:column;gap:8px;margin-top:6px;}
+.card .btns .btn{min-height:48px;}
+.card textarea{
+  width:100%;height:140px;border-radius:10px;border:1px solid #3a4466;background:#121729;color:#e9edf7;
+  font-size:12px;font-family:ui-monospace,Menlo,monospace;padding:8px;resize:none;
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;
+}
+.mmsg{min-height:1.2em;color:#ff9d9f !important;}
+.mmsg.good{color:#8ff0b4 !important;}
+
+/* 오류 상자 */
+#errorBox{
+  position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);z-index:50;background:#b3261e;color:#fff;
+  border-radius:12px;padding:10px;max-height:60vh;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.5);
+}
+.errHead{display:flex;align-items:center;gap:8px;}
+.errHead b{flex:1;}
+.errHead .btn{background:rgba(255,255,255,.2);}
+#errMsg{white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0 0;-webkit-user-select:text;user-select:text;}
+
+.hidden{display:none !important;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="row">
+      <h1 id="title">마천루</h1>
+      <div id="money" class="stat"></div>
+      <div id="pop" class="stat"></div>
+      <button id="menuBtn" class="btn" aria-label="메뉴">☰</button>
+    </div>
+    <div class="row">
+      <div id="date" class="stat"></div>
+      <div id="clock" class="stat"></div>
+      <div id="speedBtns" class="seg">
+        <button class="btn" data-speed="0" aria-label="일시정지">❚❚</button>
+        <button class="btn" data-speed="1">1×</button>
+        <button class="btn" data-speed="2">2×</button>
+        <button class="btn" data-speed="4">4×</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hint" class="hidden"></div>
+    <div id="toast"></div>
+    <div id="sheet" class="hidden scrollable">
+      <div class="sheetHead">
+        <div id="sheetTitle"></div>
+        <button id="sheetClose" class="btn">닫기</button>
+      </div>
+      <div id="sheetBody"></div>
+      <div id="sheetBtns" class="sheetBtns"></div>
+    </div>
+    <div id="buildBar" class="hidden">
+      <button id="buildOk" class="btn primary">건설</button>
+      <button id="buildCancel" class="btn">취소</button>
+    </div>
+  </main>
+
+  <nav id="toolbar"><div id="tools" class="scrollable"></div></nav>
+</div>
+
+<div id="modal" class="hidden"><div id="modalCard" class="card scrollable"></div></div>
+
+<div id="errorBox" class="hidden scrollable">
+  <div class="errHead">
+    <b>오류가 발생했습니다</b>
+    <button id="errCopy" class="btn">복사</button>
+    <button id="errClose" class="btn">닫기</button>
+  </div>
+  <pre id="errMsg"></pre>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * 오류 표시 — 가장 먼저 연결해서 뒤쪽 코드의 오류도 잡는다
+ * ===================================================================== */
+let gameHalted = false;
+function showError(message, stack) {
+  const box = document.getElementById('errorBox');
+  const pre = document.getElementById('errMsg');
+  if (!box || !pre) return;
+  const text = String(message) + (stack ? '\n\n' + stack : '');
+  pre.textContent = pre.textContent ? pre.textContent + '\n\n────────\n' + text : text;
+  box.classList.remove('hidden');
+}
+window.onerror = function (msg, src, line, col, err) {
+  showError(String(msg) + (src ? `\n(${src}:${line}:${col})` : ''), err && err.stack ? err.stack : '');
+  return false;
+};
+window.addEventListener('unhandledrejection', function (ev) {
+  const r = ev.reason;
+  showError('처리되지 않은 Promise 오류: ' + (r && r.message ? r.message : String(r)), r && r.stack ? r.stack : '');
+});
+document.getElementById('errClose').addEventListener('click', function () {
+  document.getElementById('errorBox').classList.add('hidden');
+  document.getElementById('errMsg').textContent = '';
+});
+document.getElementById('errCopy').addEventListener('click', function () {
+  copyText(document.getElementById('errMsg').textContent).then(ok => toast(ok ? '오류 내용을 복사했습니다' : '복사하지 못했습니다'));
+});
+
+/* =====================================================================
+ * CONFIG — 조정할 값은 모두 여기에
+ * ===================================================================== */
+const CONFIG = {
+  GRID_W: 24,              // 땅 폭(칸)
+  CELL_W: 20,              // 칸 폭(월드 px)
+  FLOOR_H: 36,             // 층 높이(월드 px)
+  MAX_FLOOR: 60,           // 지상 최고층
+  MIN_FLOOR: 1,            // 지을 수 있는 최저층 (0 이하는 뒤 단계의 지하용)
+  STREET_CELLS: 5,         // 땅 좌우 거리 폭(칸)
+
+  START_MONEY: 3000,       // 시작 자금(만 원)
+  PRICES: { lobby: 5, floor: 2, office: 400, condo: 300 },
+  OFFICE_RENT: 30,         // 사무실 하루 임대료
+  CONDO_FEE: 4,            // 주거 하루 관리비
+  CONDO_MOVE_IN: 250,      // 주거 입주금
+
+  REAL_SEC_PER_GAME_HOUR: 20, // 1배속에서 게임 1시간 = 실제 20초
+  SIM_STEP_MIN: 0.05,      // 고정 시뮬레이션 간격(게임 분)
+  MAX_STEPS_PER_FRAME: 40, // 한 프레임에 따라잡는 최대 횟수
+  DEV_SPEED: 16,
+  START_TIME: 7 * 60,      // 1일차 07:00 시작
+  START_WEEKDAY: 0,        // 1일차 = 월요일
+  WEEKDAY_NAMES: ['월', '화', '수', '목', '금', '토', '일'],
+  WEEKEND: [5, 6],
+
+  WALK_CELLS_PER_MIN: 1,   // 걸음 속도
+  ELEVATOR: {
+    FLOOR_TIME_MIN: 0.5,   // 층 사이 이동
+    DOOR_TIME_MIN: 1,      // 문 열고 닫기
+    CAPACITY: 10,
+    BASE_COST: 150,
+    COST_PER_FLOOR: 15,
+    DAILY_COST: 3,
+    MIN_FLOORS: 2,
+  },
+
+  MOVE_IN_DELAY_MIN: [720, 2880], // 입주까지(게임 분) — 1~2일 안
+  VACANCY_CHECK_MIN: 10,          // 공실 검사 주기(게임 분)
+  OFFICE_HOURS: { arriveFrom: 8 * 60, arriveTo: 9 * 60 + 30, leaveFrom: 17 * 60 + 30, leaveTo: 19 * 60 },
+  RESIDENT_HOURS: {
+    outFrom: 7 * 60, outTo: 9 * 60, backFrom: 17 * 60, backTo: 21 * 60,
+    weekendOutChance: 0.6, weekendOutFrom: 9 * 60, weekendOutTo: 16 * 60, weekendStayMin: 120, weekendStayMax: 420,
+  },
+
+  ZOOM_MIN: 0.3,
+  ZOOM_MAX: 4,
+  TAP_SLOP: 9,             // 탭과 끌기를 가르는 거리(px)
+  DEV_TAP_COUNT: 5,
+  DEV_TAP_WINDOW_MS: 1600,
+  TOAST_MS: 2300,
+
+  SAVE_KEY: 'app-49fs1:save',
+  SAVE_VERSION: 1,
+};
+const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
+
+/* =====================================================================
+ * FACILITY_TYPES — 시설 정의표. 새 시설은 여기에 한 줄 더한다.
+ *  placement: 'cells'(1칸 단위, 가로 끌기) | 'block'(고정 폭) | 'shaft'(세로 구간)
+ *  allowedFloors(f): 놓을 수 있는 층
+ *  tenancy: { role, min, max, moveInFee } — 입주자가 있는 시설
+ *  dailyIncome / dailyExpense: 매일 0시 정산
+ *  spot(fac, slot): 입주자가 방 안에서 머무는 위치(칸 단위 x)
+ *  draw(ctx, fac, x, y, w, h, env, lit, floor): 한 층 분량 그리기
+ * ===================================================================== */
+const FACILITY_TYPES = {
+  lobby: {
+    name: '로비', placement: 'cells', width: 1, cost: CONFIG.PRICES.lobby,
+    priceLabel: CONFIG.PRICES.lobby + '만/칸', swatch: '#e8dcc0',
+    allowedFloors: f => f === 1, floorRuleText: '로비는 1층 전용',
+    role: '1층 통로 · 위층 받침',
+    draw: drawLobby, isLit: () => true,
+  },
+  floor: {
+    name: '바닥', placement: 'cells', width: 1, cost: CONFIG.PRICES.floor,
+    priceLabel: CONFIG.PRICES.floor + '만/칸', swatch: '#c9ced6',
+    allowedFloors: f => f >= 2, floorRuleText: '2층 이상',
+    role: '통로 · 위층 받침',
+    draw: drawFloorCell, isLit: () => true,
+  },
+  office: {
+    name: '사무실', placement: 'block', width: 6, cost: CONFIG.PRICES.office,
+    priceLabel: CONFIG.PRICES.office + '만', swatch: '#8fb5e0',
+    allowedFloors: f => f >= 2, floorRuleText: '2층 이상',
+    tenancy: { role: 'worker', min: 6, max: 6, moveInFee: 0 },
+    dailyIncome: CONFIG.OFFICE_RENT, incomeLabel: '임대료',
+    spot: (fac, slot) => fac.x + (slot % fac.w) + 0.62,
+    draw: drawOffice,
+  },
+  condo: {
+    name: '주거', placement: 'block', width: 4, cost: CONFIG.PRICES.condo,
+    priceLabel: CONFIG.PRICES.condo + '만', swatch: '#f0b98d',
+    allowedFloors: f => f >= 2, floorRuleText: '2층 이상',
+    tenancy: { role: 'resident', min: 1, max: 4, moveInFee: CONFIG.CONDO_MOVE_IN },
+    dailyIncome: CONFIG.CONDO_FEE, incomeLabel: '관리비',
+    spot: (fac, slot) => fac.x + fac.w * [0.16, 0.36, 0.64, 0.86][slot % 4],
+    draw: drawCondo,
+  },
+  elevator: {
+    name: '엘리베이터', placement: 'shaft', width: 2,
+    costFor: nFloors => CONFIG.ELEVATOR.BASE_COST + CONFIG.ELEVATOR.COST_PER_FLOOR * nFloors,
+    priceLabel: CONFIG.ELEVATOR.BASE_COST + '만+' + CONFIG.ELEVATOR.COST_PER_FLOOR + '/층', swatch: '#5b6478',
+    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    dailyExpense: CONFIG.ELEVATOR.DAILY_COST,
+    isElevator: true, role: '층 사이 이동 · 통로 · 받침',
+    draw: drawShaft, isLit: () => true, noNightShade: true,
+  },
+};
+const FT = FACILITY_TYPES;
+
+/* =====================================================================
+ * 상태 — G: 저장되는 게임 상태, R: G에서 다시 만들 수 있는 실행용 자료
+ * ===================================================================== */
+let G = null;
+const R = {
+  grid: new Map(),       // floor -> Int32Array(GW) (시설 id, 0 = 빈칸)
+  facMap: new Map(),     // id -> 시설
+  personMap: new Map(),  // id -> 사람
+  active: new Set(),     // 걷는 중인 사람(매 틱 움직임)
+  elevators: new Set(),  // 엘리베이터 시설
+  heap: null,            // 방 안/빌딩 밖 사람의 다음 행동 시각
+  maxFloor: 0,
+};
+const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [] };
+const cam = { x: 0, y: 0, zoom: 1 };
+
+class EventHeap {
+  constructor() { this.a = []; }
+  size() { return this.a.length; }
+  peekAt() { return this.a[0].at; }
+  push(at, id) {
+    const a = this.a; a.push({ at, id });
+    let i = a.length - 1;
+    while (i > 0) {
+      const pi = (i - 1) >> 1;
+      if (a[pi].at <= a[i].at) break;
+      const t = a[pi]; a[pi] = a[i]; a[i] = t; i = pi;
+    }
+  }
+  pop() {
+    const a = this.a; const top = a[0]; const last = a.pop();
+    if (a.length) {
+      a[0] = last; let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < a.length && a[l].at < a[m].at) m = l;
+        if (r < a.length && a[r].at < a[m].at) m = r;
+        if (m === i) break;
+        const t = a[m]; a[m] = a[i]; a[i] = t; i = m;
+      }
+    }
+    return top;
+  }
+}
+
+function freshGameState() {
+  return { money: CONFIG.START_MONEY, time: CONFIG.START_TIME, nextId: 1, lastSettle: null, nextVacancyCheck: CONFIG.START_TIME };
+}
+function resetRuntime() {
+  R.grid = new Map(); R.facMap = new Map(); R.personMap = new Map();
+  R.active = new Set(); R.elevators = new Set(); R.heap = new EventHeap(); R.maxFloor = 0;
+}
+
+/* 공통 도우미 */
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function rand(a, b) { return a + Math.random() * (b - a); }
+function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function fmtMoney(v) {
+  v = Math.round(v);
+  const neg = v < 0; const a = Math.abs(v);
+  let s;
+  if (a >= 10000) {
+    const eok = Math.floor(a / 10000), man = a % 10000;
+    s = eok + '억' + (man ? ' ' + man.toLocaleString('ko-KR') + '만' : '');
+  } else s = a.toLocaleString('ko-KR') + '만';
+  return (neg ? '-' : '') + s;
+}
+function dayIndex(t) { return Math.floor(t / 1440); }           // 0부터
+function weekdayOf(d) { return (CONFIG.START_WEEKDAY + d) % 7; }
+function isWeekend(d) { return CONFIG.WEEKEND.indexOf(weekdayOf(d)) >= 0; }
+function topOf(fac) { return fac.top != null ? fac.top : fac.floor; }
+
+/* 격자 */
+function gridRow(f, create) {
+  let r = R.grid.get(f);
+  if (!r && create) { r = new Int32Array(GW); R.grid.set(f, r); }
+  return r;
+}
+function cellAt(f, c) {
+  if (c < 0 || c >= GW) return 0;
+  const r = R.grid.get(f);
+  return r ? r[c] : 0;
+}
+function facAt(f, c) { const id = cellAt(f, c); return id ? R.facMap.get(id) : null; }
+function addFacility(fac) {
+  R.facMap.set(fac.id, fac);
+  for (let f = fac.floor; f <= topOf(fac); f++) {
+    const row = gridRow(f, true);
+    for (let c = fac.x; c < fac.x + fac.w; c++) row[c] = fac.id;
+  }
+  if (FT[fac.type].isElevator) R.elevators.add(fac);
+  if (topOf(fac) > R.maxFloor) R.maxFloor = topOf(fac);
+}
+function removeFacility(fac) {
+  for (let f = fac.floor; f <= topOf(fac); f++) {
+    const row = gridRow(f, false);
+    if (!row) continue;
+    for (let c = fac.x; c < fac.x + fac.w; c++) if (row[c] === fac.id) row[c] = 0;
+  }
+  R.facMap.delete(fac.id);
+  R.elevators.delete(fac);
+  R.maxFloor = 0;
+  for (const f of R.facMap.values()) if (topOf(f) > R.maxFloor) R.maxFloor = topOf(f);
+}
+
+/* =====================================================================
+ * 건설과 배치 검사
+ * ===================================================================== */
+function floorAllowed(T, f) { return f >= CONFIG.MIN_FLOOR && f <= CONFIG.MAX_FLOOR && T.allowedFloors(f); }
+function supported(f, c) { return f <= 1 || cellAt(f - 1, c) !== 0; } // 1층은 땅이 받친다
+function placementCost(T, nCells, nFloors) { return T.costFor ? T.costFor(nFloors) : T.cost * nCells; }
+
+// args: cells {floor,x0,x1} / block {floor,x} / shaft {x,f0,f1}
+function validatePlacement(typeKey, args) {
+  const T = FT[typeKey];
+  const res = { typeKey, ok: false, reason: '', cost: 0, items: [], area: null };
+  const fail = reason => { res.ok = false; res.reason = reason; return res; };
+
+  if (T.placement === 'cells') {
+    const f = args.floor;
+    const x0 = clamp(Math.min(args.x0, args.x1), 0, GW - 1), x1 = clamp(Math.max(args.x0, args.x1), 0, GW - 1);
+    res.area = { x: x0, w: x1 - x0 + 1, floor: f, top: f };
+    if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    let missing = false;
+    for (let c = x0; c <= x1; c++) {
+      if (cellAt(f, c)) continue;              // 이미 지은 칸은 건너뛴다
+      if (!supported(f, c)) missing = true;
+      res.items.push({ floor: f, x: c, w: 1, top: f });
+    }
+    res.cost = placementCost(T, res.items.length, 1);
+    if (!res.items.length) return fail('겹침');
+    if (missing) return fail('받침 없음');
+  } else if (T.placement === 'block') {
+    const f = args.floor, x = clamp(args.x, 0, GW - T.width);
+    res.area = { x, w: T.width, floor: f, top: f };
+    res.cost = placementCost(T, T.width, 1);
+    if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    for (let c = x; c < x + T.width; c++) if (cellAt(f, c)) return fail('겹침');
+    for (let c = x; c < x + T.width; c++) if (!supported(f, c)) return fail('받침 없음');
+    res.items.push({ floor: f, x, w: T.width, top: f });
+  } else if (T.placement === 'shaft') {
+    const x = clamp(args.x, 0, GW - T.width);
+    let lo = clamp(Math.min(args.f0, args.f1), CONFIG.MIN_FLOOR, CONFIG.MAX_FLOOR);
+    let hi = clamp(Math.max(args.f0, args.f1), CONFIG.MIN_FLOOR, CONFIG.MAX_FLOOR + 1);
+    if (hi - lo + 1 < CONFIG.ELEVATOR.MIN_FLOORS) hi = lo + CONFIG.ELEVATOR.MIN_FLOORS - 1;
+    const n = hi - lo + 1;
+    res.area = { x, w: T.width, floor: lo, top: hi };
+    res.cost = placementCost(T, T.width, n);
+    for (let f = lo; f <= hi; f++) if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    for (let f = lo; f <= hi; f++) for (let c = x; c < x + T.width; c++) if (cellAt(f, c)) return fail('겹침');
+    for (let c = x; c < x + T.width; c++) if (!supported(lo, c)) return fail('받침 없음');
+    res.items.push({ floor: lo, x, w: T.width, top: hi });
+  }
+  if (G.money < res.cost) return fail('자금 부족');
+  res.ok = true;
+  return res;
+}
+
+function newCar(fac) {
+  return { floor: fac.floor, progress: 0, dir: 0, phase: 'idle', timer: 0, riders: [], waiting: {} };
+}
+function createFacility(typeKey, it) {
+  const T = FT[typeKey];
+  const fac = {
+    id: G.nextId++, type: typeKey, floor: it.floor, top: it.top, x: it.x, w: it.w,
+    status: T.tenancy ? 'vacant' : 'none', moveInAt: null, reason: null,
+    tenants: [], inside: 0, builtAt: G.time,
+  };
+  if (T.isElevator) fac.car = newCar(fac);
+  addFacility(fac);
+  return fac;
+}
+function performBuild(res) {
+  const T = FT[res.typeKey];
+  for (const it of res.items) createFacility(res.typeKey, it);
+  G.money -= res.cost;
+  updateVacancies();
+  toast(`${T.name}${res.items.length > 1 ? ' ' + res.items.length + '칸' : ''} 건설 (-${fmtMoney(res.cost)})`);
+}
+
+function canDemolish(fac) {
+  const top = topOf(fac);
+  for (let c = fac.x; c < fac.x + fac.w; c++) {
+    if (cellAt(top + 1, c)) return { ok: false, reason: '위층의 받침이 되는 칸이라 철거할 수 없습니다. 위층부터 철거해 주세요.' };
+  }
+  return { ok: true };
+}
+function demolishFacility(fac) {
+  const T = FT[fac.type];
+  // 입주자는 빌딩을 떠난다
+  for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
+  // 엘리베이터 안팎의 사람은 빌딩 밖으로
+  let ejected = [];
+  if (fac.car) {
+    ejected = fac.car.riders.slice();
+    for (const k in fac.car.waiting) ejected = ejected.concat(fac.car.waiting[k]);
+    fac.car.riders = []; fac.car.waiting = {};
+  }
+  removeFacility(fac);
+  for (const id of ejected) { const p = R.personMap.get(id); if (p) sendOutside(p); }
+  // 걷는 중에 철거된 칸 위에 있던 사람은 다음 틱에 길을 다시 찾거나 밖으로 나간다
+  updateVacancies();
+  toast(`${T.name} 철거`);
+}
+
+/* =====================================================================
+ * 경로 찾기 — findRoute(출발, 도착) → { ok, segs:[{t:'walk',f,x} | {t:'ride',e,from,to}], reason }
+ *  이번 단계: 같은 층은 걷기, 다른 층은 두 층을 모두 지나는 엘리베이터 하나로 바로 간다.
+ *  (다음 단계에서 환승·계단을 다루는 버전으로 바꾼다)
+ * ===================================================================== */
+function walkable(f, c) {
+  // 1층은 땅 높이라서 거리와 빈 땅도 걸어갈 수 있다
+  if (f === 1) return c >= -CONFIG.STREET_CELLS && c < GW + CONFIG.STREET_CELLS;
+  if (c < 0 || c >= GW) return false;
+  return cellAt(f, c) !== 0;
+}
+function walkClear(f, xa, xb) {
+  const a = Math.floor(Math.min(xa, xb)), b = Math.floor(Math.max(xa, xb));
+  for (let c = a; c <= b; c++) if (!walkable(f, c)) return false;
+  return true;
+}
+function serves(e, f) { return f >= e.floor && f <= topOf(e); }
+function shaftCenter(e) { return e.x + e.w / 2; }
+function streetX(side) { return side < 0 ? -CONFIG.STREET_CELLS + 0.5 : GW + CONFIG.STREET_CELLS - 0.5; }
+function streetEntry() { return { floor: 1, x: -1.5 }; }
+
+function findRoute(from, to) {
+  if (from.floor === to.floor) {
+    if (walkClear(from.floor, from.x, to.x)) return { ok: true, segs: [{ t: 'walk', f: to.floor, x: to.x }] };
+    return { ok: false, reason: '통로가 끊김' };
+  }
+  let best = null, bestCost = Infinity, anyElevator = false;
+  for (const e of R.elevators) {
+    if (!serves(e, from.floor) || !serves(e, to.floor)) continue;
+    anyElevator = true;
+    const cx = shaftCenter(e);
+    if (!walkClear(from.floor, from.x, cx) || !walkClear(to.floor, cx, to.x)) continue;
+    const cost = Math.abs(from.x - cx) + Math.abs(cx - to.x) + Math.abs(to.floor - from.floor) * CONFIG.ELEVATOR.FLOOR_TIME_MIN + 2;
+    if (cost < bestCost) { bestCost = cost; best = e; }
+  }
+  if (!best) return { ok: false, reason: anyElevator ? '통로가 끊김' : '엘리베이터가 닿지 않음' };
+  const cx = shaftCenter(best);
+  return {
+    ok: true,
+    segs: [
+      { t: 'walk', f: from.floor, x: cx },
+      { t: 'ride', e: best.id, from: from.floor, to: to.floor },
+      { t: 'walk', f: to.floor, x: to.x },
+    ],
+  };
+}
+
+/* =====================================================================
+ * 사람
+ *  state: 'away'(빌딩 밖) | 'inside'(방 안) — 다음 행동 시각(nextAt)만 기억, 매 틱 계산하지 않음
+ *         'walking' | 'waiting' | 'riding' — 움직이는 사람
+ *  PERSON_ROLES: 역할마다 일정 규칙. 새 역할(호텔 손님 등)은 여기에 더한다.
+ * ===================================================================== */
+const PERSON_ROLES = {
+  worker: {
+    label: '직원',
+    planAway(p, now) { // 다음 출근 시각
+      const H = CONFIG.OFFICE_HOURS; const d0 = dayIndex(now);
+      for (let d = d0; d < d0 + 8; d++) {
+        if (isWeekend(d)) continue;
+        const base = d * 1440;
+        const lo = Math.max(base + H.arriveFrom, now + 5), hi = base + H.arriveTo;
+        if (lo >= hi) continue;
+        return rand(lo, hi);
+      }
+      return now + 1440;
+    },
+    planInside(p, now) { // 퇴근 시각
+      const H = CONFIG.OFFICE_HOURS;
+      const t = dayIndex(now) * 1440 + rand(H.leaveFrom, H.leaveTo);
+      return Math.max(t, now + 30);
+    },
+  },
+  resident: {
+    label: '주민',
+    dayPlan(d) {
+      const H = CONFIG.RESIDENT_HOURS; const base = d * 1440;
+      if (!isWeekend(d)) return { out: base + rand(H.outFrom, H.outTo), back: base + rand(H.backFrom, H.backTo) };
+      if (Math.random() > H.weekendOutChance) return null; // 주말에 집에 있는 날
+      const out = base + rand(H.weekendOutFrom, H.weekendOutTo);
+      return { out, back: Math.min(out + rand(H.weekendStayMin, H.weekendStayMax), base + 22 * 60) };
+    },
+    planInside(p, now) { // 다음 외출 시각
+      const d0 = dayIndex(now);
+      for (let d = d0; d < d0 + 8; d++) {
+        const pl = this.dayPlan(d);
+        if (pl && pl.out > now + 5) { p.returnAt = pl.back; return pl.out; }
+      }
+      p.returnAt = now + 2880;
+      return now + 1440;
+    },
+    planAway(p, now) { return Math.max(p.returnAt || 0, now + 1); }, // 귀가 시각
+  },
+};
+
+function schedule(p, at) { p.nextAt = at; R.heap.push(at, p.id); }
+function homeSpot(p, fac) { const T = FT[fac.type]; return T.spot ? T.spot(fac, p.slot) : fac.x + fac.w / 2; }
+
+function createPerson(role, fac, slot) {
+  const p = {
+    id: G.nextId++, role, home: fac.id, slot, color: randInt(0, 999),
+    state: 'away', floor: 1, x: streetX(-1), nextAt: 0, returnAt: G.time + rand(5, 90),
+    route: null, seg: 0, goal: null, walkPhase: Math.random() * 6, dirX: 1,
+  };
+  R.personMap.set(p.id, p);
+  fac.tenants.push(p.id);
+  schedule(p, PERSON_ROLES[role].planAway(p, G.time));
+  return p;
+}
+
+function processEvents() {
+  const h = R.heap; const now = G.time; let guard = 0;
+  while (h.size() && h.peekAt() <= now && guard++ < 20000) {
+    const ev = h.pop();
+    const p = R.personMap.get(ev.id);
+    if (!p || p.nextAt !== ev.at) continue;                 // 오래된 예약
+    if (p.state !== 'away' && p.state !== 'inside') continue;
+    personAct(p);
+  }
+}
+
+function personAct(p) {
+  const role = PERSON_ROLES[p.role]; const fac = R.facMap.get(p.home); const now = G.time;
+  if (!fac) { removePerson(p); return; }
+  const side = Math.random() < 0.5 ? -1 : 1;
+  if (p.state === 'away') {           // 거리 → 집/사무실
+    const sx = streetX(side);
+    const goal = { kind: 'home', floor: fac.floor, x: homeSpot(p, fac) };
+    const r = findRoute({ floor: 1, x: sx }, goal);
+    if (!r.ok) { p.returnAt = now + 30; schedule(p, role.planAway(p, now)); return; }
+    p.floor = 1; p.x = sx; p.dirX = -side;
+    beginRoute(p, r.segs, goal);
+  } else {                            // 집/사무실 → 거리
+    const goal = { kind: 'street', floor: 1, x: streetX(side) };
+    const hx = homeSpot(p, fac);
+    const r = findRoute({ floor: fac.floor, x: hx }, goal);
+    if (!r.ok) { schedule(p, Math.max(now + 30, role.planInside(p, now))); return; }
+    fac.inside = Math.max(0, fac.inside - 1);
+    p.floor = fac.floor; p.x = hx;
+    beginRoute(p, r.segs, goal);
+  }
+}
+
+function beginRoute(p, segs, goal) {
+  p.route = segs; p.seg = 0; p.goal = goal;
+  startSegment(p);
+}
+function startSegment(p) {
+  const s = p.route ? p.route[p.seg] : null;
+  if (!s) { arrive(p); return; }
+  if (s.t === 'walk') { p.state = 'walking'; p.floor = s.f; R.active.add(p); return; }
+  if (s.t === 'ride') {
+    const e = R.facMap.get(s.e);
+    if (!e || !e.car || !serves(e, s.from) || !serves(e, s.to) || p.floor !== s.from) { reroute(p); return; }
+    R.active.delete(p);
+    p.state = 'waiting'; p.waitSince = G.time;
+    (e.car.waiting[s.from] || (e.car.waiting[s.from] = [])).push(p.id);
+  }
+}
+function arrive(p) {
+  R.active.delete(p);
+  const goal = p.goal; p.route = null; p.seg = 0; p.goal = null;
+  const role = PERSON_ROLES[p.role];
+  if (goal && goal.kind === 'home') {
+    const fac = R.facMap.get(p.home);
+    if (!fac) { removePerson(p); return; }
+    p.state = 'inside'; fac.inside++; p.floor = fac.floor; p.x = homeSpot(p, fac);
+    schedule(p, role.planInside(p, G.time));
+  } else {
+    p.state = 'away'; p.floor = 1;
+    schedule(p, role.planAway(p, G.time));
+  }
+}
+function reroute(p) {
+  if (!p.goal) { sendOutside(p); return; }
+  const r = findRoute({ floor: p.floor, x: p.x }, p.goal);
+  if (!r.ok) { sendOutside(p); return; }
+  p.route = r.segs; p.seg = 0;
+  startSegment(p);
+}
+function stepWalker(p, dt) {
+  const s = p.route && p.route[p.seg];
+  if (!s || s.t !== 'walk') { startSegment(p); return; }
+  const dx = s.x - p.x; const len = CONFIG.WALK_CELLS_PER_MIN * dt;
+  let nx, done = false;
+  if (Math.abs(dx) <= len) { nx = s.x; done = true; } else nx = p.x + Math.sign(dx) * len;
+  if (!walkable(p.floor, Math.floor(nx))) { reroute(p); return; } // 발밑이나 앞이 철거됨
+  if (dx !== 0) p.dirX = Math.sign(dx);
+  p.x = nx;
+  p.walkPhase = (p.walkPhase + dt * 9) % (Math.PI * 2);
+  if (done) { p.seg++; startSegment(p); }
+}
+function detachFromElevators(p) {
+  if (p.state !== 'waiting' && p.state !== 'riding') return;
+  for (const e of R.elevators) {
+    const c = e.car;
+    let i = c.riders.indexOf(p.id); if (i >= 0) c.riders.splice(i, 1);
+    for (const k in c.waiting) {
+      const q = c.waiting[k]; i = q.indexOf(p.id);
+      if (i >= 0) { q.splice(i, 1); if (!q.length) delete c.waiting[k]; }
+    }
+  }
+}
+function sendOutside(p) { // 빌딩 밖으로 내보낸다(집은 그대로)
+  detachFromElevators(p);
+  R.active.delete(p);
+  if (p.state === 'inside') { const fac = R.facMap.get(p.home); if (fac) fac.inside = Math.max(0, fac.inside - 1); }
+  p.state = 'away'; p.route = null; p.seg = 0; p.goal = null; p.floor = 1; p.x = streetX(-1);
+  p.returnAt = G.time + 60;
+  schedule(p, PERSON_ROLES[p.role].planAway(p, G.time));
+}
+function removePerson(p) { // 빌딩에서 완전히 떠난다
+  detachFromElevators(p);
+  R.active.delete(p);
+  const fac = R.facMap.get(p.home);
+  if (fac) {
+    if (p.state === 'inside') fac.inside = Math.max(0, fac.inside - 1);
+    const i = fac.tenants.indexOf(p.id); if (i >= 0) fac.tenants.splice(i, 1);
+  }
+  R.personMap.delete(p.id);
+  p.state = 'gone';
+}
+
+/* =====================================================================
+ * 엘리베이터 — 같은 방향 호출을 차례로 처리한다
+ *  car.phase: 'idle' | 'move' | 'door'
+ *  car.waiting: { 층: [사람 id] }, car.riders: [사람 id]
+ * ===================================================================== */
+function riderTarget(p) { const s = p.route && p.route[p.seg]; return s ? s.to : p.floor; }
+function waiterDir(p, f) { return Math.sign(riderTarget(p) - f); }
+function hasRequestsBeyond(e, f, d) {
+  if (!d) return false;
+  const c = e.car;
+  for (const id of c.riders) { const p = R.personMap.get(id); if (p && (riderTarget(p) - f) * d > 0) return true; }
+  for (const k in c.waiting) if (c.waiting[k].length && (Number(k) - f) * d > 0) return true;
+  return false;
+}
+function hasWaiterDir(e, f, d) {
+  const q = e.car.waiting[f]; if (!q) return false;
+  for (const id of q) { const p = R.personMap.get(id); if (p && waiterDir(p, f) === d) return true; }
+  return false;
+}
+function hasRiderFor(e, f) {
+  for (const id of e.car.riders) { const p = R.personMap.get(id); if (p && riderTarget(p) === f) return true; }
+  return false;
+}
+function nearestRequestFloor(e, f) {
+  let best = null, bd = Infinity;
+  const c = e.car;
+  for (const k in c.waiting) if (c.waiting[k].length) { const d = Math.abs(Number(k) - f); if (d < bd) { bd = d; best = Number(k); } }
+  for (const id of c.riders) { const p = R.personMap.get(id); if (p) { const t = riderTarget(p); const d = Math.abs(t - f); if (d < bd) { bd = d; best = t; } } }
+  return best;
+}
+function openDoors(e, f) {
+  const c = e.car; const CAP = CONFIG.ELEVATOR.CAPACITY;
+  c.phase = 'door'; c.timer = CONFIG.ELEVATOR.DOOR_TIME_MIN; c.progress = 0;
+  // 내리기
+  const leaving = [], remain = [];
+  for (const id of c.riders) {
+    const p = R.personMap.get(id); if (!p) continue;
+    if (riderTarget(p) === f) leaving.push(p); else remain.push(id);
+  }
+  c.riders = remain;
+  for (const p of leaving) { p.floor = f; p.x = shaftCenter(e); p.seg++; startSegment(p); }
+  // 방향 다시 정하기
+  if (!hasRequestsBeyond(e, f, c.dir) && !hasWaiterDir(e, f, c.dir)) {
+    if (hasWaiterDir(e, f, -c.dir) || hasRequestsBeyond(e, f, -c.dir)) c.dir = -c.dir;
+  }
+  // 태우기(정원까지)
+  const q = c.waiting[f];
+  if (q) {
+    const left = [], lost = [];
+    for (const id of q) {
+      const p = R.personMap.get(id); if (!p) continue;
+      const d = waiterDir(p, f);
+      if (d === 0) { lost.push(p); continue; } // 경로가 어긋난 사람은 길을 다시 찾는다
+      if ((c.dir === 0 || d === c.dir) && c.riders.length < CAP) {
+        if (c.dir === 0) c.dir = d;
+        c.riders.push(id); p.state = 'riding'; p.floor = f;
+      } else left.push(id);
+    }
+    if (left.length) c.waiting[f] = left; else delete c.waiting[f];
+    for (const p of lost) { p.state = 'walking'; reroute(p); }
+  }
+}
+function stepElevator(e, dt) {
+  const c = e.car; const CAP = CONFIG.ELEVATOR.CAPACITY;
+  if (c.phase === 'door') {
+    c.timer -= dt;
+    if (c.timer > 0) return;
+    c.phase = 'idle';
+  }
+  if (c.phase === 'idle') {
+    const f = c.floor;
+    if (c.dir !== 0 && !hasRequestsBeyond(e, f, c.dir) && !(hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)) {
+      c.dir = (hasRequestsBeyond(e, f, -c.dir) || hasWaiterDir(e, f, -c.dir)) ? -c.dir : 0;
+    }
+    if (c.dir === 0) {
+      const q = c.waiting[f];
+      if (q && q.length) { const p = R.personMap.get(q[0]); c.dir = (p && waiterDir(p, f)) || 1; }
+      else {
+        const nf = nearestRequestFloor(e, f);
+        if (nf === null) return;               // 할 일 없음
+        if (nf === f) { openDoors(e, f); return; } // 이 층에 내릴 사람
+        c.dir = Math.sign(nf - f);
+      }
+    }
+    if (hasRiderFor(e, f) || (hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)) { openDoors(e, f); return; }
+    if (!hasRequestsBeyond(e, f, c.dir)) {
+      c.dir = hasRequestsBeyond(e, f, -c.dir) ? -c.dir : 0;
+      if (!c.dir) return;
+    }
+    if ((c.dir > 0 && f >= topOf(e)) || (c.dir < 0 && f <= e.floor)) { c.dir = 0; return; }
+    c.phase = 'move'; c.progress = 0;
+  }
+  if (c.phase === 'move') {
+    c.progress += dt / CONFIG.ELEVATOR.FLOOR_TIME_MIN;
+    if (c.progress < 1) return;
+    c.progress -= 1;
+    c.floor = clamp(c.floor + c.dir, e.floor, topOf(e));
+    const f = c.floor;
+    const ahead = hasRequestsBeyond(e, f, c.dir);
+    const stop = hasRiderFor(e, f)
+      || (hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)
+      || (!ahead && c.waiting[f] && c.waiting[f].length && c.riders.length < CAP);
+    if (stop) { openDoors(e, f); return; }
+    if (!ahead || f >= topOf(e) || f <= e.floor) { c.phase = 'idle'; c.progress = 0; }
+  }
+}
+function carPosition(e) {
+  const c = e.car;
+  return c.phase === 'move' ? c.floor + c.dir * Math.min(c.progress, 1) : c.floor;
+}
+function waitingCount(e) { let n = 0; for (const k in e.car.waiting) n += e.car.waiting[k].length; return n; }
+
+/* =====================================================================
+ * 시간과 경제
+ * ===================================================================== */
+function tick(dt) {
+  const prevDay = dayIndex(G.time), prevHour = Math.floor(G.time / 60);
+  G.time += dt;
+  processEvents();
+  for (const p of R.active) stepWalker(p, dt);
+  for (const e of R.elevators) stepElevator(e, dt);
+  if (G.time >= G.nextVacancyCheck) { G.nextVacancyCheck = G.time + CONFIG.VACANCY_CHECK_MIN; updateVacancies(); }
+  if (dayIndex(G.time) !== prevDay) settleDay(prevDay);
+  if (Math.floor(G.time / 60) !== prevHour) onGameHour();
+}
+function onGameHour() { saveGame(); }
+
+function dailyTotals() {
+  let income = 0, expense = 0;
+  for (const fac of R.facMap.values()) {
+    const T = FT[fac.type];
+    if (T.dailyIncome && fac.status === 'occupied') income += T.dailyIncome;
+    if (T.dailyExpense) expense += T.dailyExpense;
+  }
+  return { income, expense };
+}
+function settleDay(d) {
+  const t = dailyTotals();
+  G.money += t.income - t.expense;
+  G.lastSettle = { day: d + 1, income: t.income, expense: t.expense };
+  const net = t.income - t.expense;
+  toast(`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`, net >= 0 ? 'good' : 'bad');
+}
+
+function updateVacancies() {
+  for (const fac of R.facMap.values()) {
+    const T = FT[fac.type];
+    if (!T.tenancy || fac.status !== 'vacant') continue;
+    const r = findRoute(streetEntry(), { floor: fac.floor, x: fac.x + fac.w / 2 });
+    if (!r.ok) { fac.reason = r.reason; fac.moveInAt = null; continue; }
+    fac.reason = null;
+    if (fac.moveInAt == null) fac.moveInAt = G.time + rand(CONFIG.MOVE_IN_DELAY_MIN[0], CONFIG.MOVE_IN_DELAY_MIN[1]);
+    else if (G.time >= fac.moveInAt) moveIn(fac);
+  }
+}
+function moveIn(fac) {
+  const T = FT[fac.type], tn = T.tenancy;
+  fac.status = 'occupied'; fac.moveInAt = null; fac.reason = null;
+  const n = randInt(tn.min, tn.max);
+  for (let i = 0; i < n; i++) createPerson(tn.role, fac, i);
+  if (tn.moveInFee) G.money += tn.moveInFee;
+  toast(`${fac.floor}층 ${T.name} 입주${tn.moveInFee ? ' (+' + fmtMoney(tn.moveInFee) + ')' : ''}`, 'good');
+}
+
+/* =====================================================================
+ * 그리기
+ * ===================================================================== */
+const stage = document.getElementById('stage');
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let VW = 0, VH = 0, DPR = 1;
+
+function resizeIfNeeded() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  if (w === VW && h === VH && dpr === DPR) return;
+  VW = w; VH = h; DPR = dpr;
+  cv.width = Math.max(1, Math.round(w * dpr));
+  cv.height = Math.max(1, Math.round(h * dpr));
+  clampCam();
+}
+function resetCamera() {
+  cam.zoom = clamp(VW / ((GW + 6) * CW), CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
+  cam.x = GW * CW / 2;
+  cam.y = -(VH * 0.28) / cam.zoom;
+  clampCam();
+}
+function clampCam() {
+  cam.zoom = clamp(cam.zoom, CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
+  cam.x = clamp(cam.x, -(CONFIG.STREET_CELLS + 4) * CW, (GW + CONFIG.STREET_CELLS + 4) * CW);
+  cam.y = clamp(cam.y, -(CONFIG.MAX_FLOOR + 3) * FH, FH * 3);
+}
+function screenToWorld(sx, sy) { return { x: (sx - VW / 2) / cam.zoom + cam.x, y: (sy - VH / 2) / cam.zoom + cam.y }; }
+function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + VW / 2, y: (wy - cam.y) * cam.zoom + VH / 2 }; }
+function screenToCell(sx, sy) {
+  const w = screenToWorld(sx, sy);
+  return { c: Math.floor(w.x / CW), f: Math.floor(-w.y / FH) + 1, wx: w.x / CW };
+}
+
+/* 색 */
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function rgbCss(c, a) { return a == null ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
+const SKY_KEYS = [
+  [0, '#0b1026', '#1d2547'], [4.6, '#0b1026', '#1d2547'], [5.6, '#2b2d5c', '#c98572'], [6.6, '#5d97d1', '#f2cfa0'],
+  [8, '#4a8fd8', '#b3dbf7'], [16.5, '#4a8fd8', '#b3dbf7'], [18, '#40518f', '#f2925a'], [19.2, '#2a2452', '#b25a7c'],
+  [20.5, '#0b1026', '#1d2547'], [24, '#0b1026', '#1d2547'],
+].map(k => [k[0], hexRgb(k[1]), hexRgb(k[2])]);
+const DAY_GLASS = hexRgb('#bfe1f4'), NIGHT_GLASS = hexRgb('#1e2b49'), WARM = hexRgb('#ffd88a');
+const DAY_CITY = hexRgb('#4f6185'), NIGHT_CITY = hexRgb('#0c1124');
+const CLOTHES = ['#e4572e', '#3b8ea5', '#f3a712', '#6a4c93', '#2e933c', '#d1495b', '#00798c', '#edae49', '#30638e', '#8e6c8a', '#4f5d75', '#c0392b', '#1b998b', '#f46036'];
+const SKINS = ['#f2c9a5', '#e0ac7e', '#c68857', '#8d5a3b', '#f7d7bd'];
+const HAIR = ['#2b1d14', '#4a3423', '#111111', '#8a5a2b', '#b9b9b9', '#d9a441'];
+
+function skyAt(h) {
+  for (let i = 0; i < SKY_KEYS.length - 1; i++) {
+    const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+    if (h >= a[0] && h <= b[0]) {
+      const t = b[0] === a[0] ? 0 : (h - a[0]) / (b[0] - a[0]);
+      return [mixRgb(a[1], b[1], t), mixRgb(a[2], b[2], t)];
+    }
+  }
+  return [SKY_KEYS[0][1], SKY_KEYS[0][2]];
+}
+function darknessAt(h) {
+  if (h < 5) return 1;
+  if (h < 7) return 1 - (h - 5) / 2;
+  if (h < 17.5) return 0;
+  if (h < 20) return (h - 17.5) / 2.5;
+  return 1;
+}
+function computeEnv() {
+  const h = (G.time % 1440) / 60;
+  const sky = skyAt(h); const dark = darknessAt(h);
+  return {
+    h, dark, skyTopRgb: sky[0], skyBotRgb: sky[1],
+    glassLit: rgbCss(mixRgb(DAY_GLASS, WARM, dark)),
+    glassDark: rgbCss(mixRgb(DAY_GLASS, NIGHT_GLASS, dark)),
+  };
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hash3(a, b, c) {
+  let h = Math.imul(a ^ Math.imul(b, 374761393) ^ Math.imul(c, 668265263), -1640531535);
+  h ^= h >>> 13; h = Math.imul(h, -1028477379); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const CITY_LAYERS = [
+  { k: 0.12, seed: 11, minH: 80, maxH: 210, mix: 0.28, win: false },
+  { k: 0.26, seed: 23, minH: 55, maxH: 170, mix: 0.5, win: true },
+  { k: 0.44, seed: 37, minH: 30, maxH: 125, mix: 0.72, win: true },
+].map(L => {
+  const rnd = mulberry32(L.seed); const list = []; let x = 0;
+  while (x < 1200) {
+    const w = 26 + rnd() * 58, h = L.minH + rnd() * (L.maxH - L.minH);
+    list.push({ x, w, h, roof: rnd(), seed: (rnd() * 1e9) | 0 });
+    x += w + rnd() * 12;
+  }
+  L.list = list; L.period = x;
+  return L;
+});
+const STARS = (() => { const r = mulberry32(99); const s = []; for (let i = 0; i < 80; i++) s.push([r(), r() * 0.75, 0.4 + r() * 1.1, r() * 6]); return s; })();
+
+function rr(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y);
+  c.closePath();
+}
+
+function drawSky(env, ts) {
+  const g = ctx.createLinearGradient(0, 0, 0, VH);
+  g.addColorStop(0, rgbCss(env.skyTopRgb)); g.addColorStop(1, rgbCss(env.skyBotRgb));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+  if (env.dark > 0.05) {
+    ctx.fillStyle = '#ffffff';
+    for (const s of STARS) {
+      ctx.globalAlpha = env.dark * (0.55 + 0.45 * Math.sin(ts / 700 + s[3]));
+      ctx.fillRect(s[0] * VW, s[1] * VH, s[2], s[2]);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const h = env.h;
+  if (h > 5.6 && h < 19) { // 해
+    const t = (h - 5.6) / 13.4;
+    const sx = VW * (0.12 + 0.76 * t), sy = VH * 0.62 - Math.sin(t * Math.PI) * VH * 0.48;
+    const gl = ctx.createRadialGradient(sx, sy, 4, sx, sy, 46);
+    gl.addColorStop(0, 'rgba(255,240,190,0.55)'); gl.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = gl; ctx.fillRect(sx - 46, sy - 46, 92, 92);
+    ctx.fillStyle = h > 17 || h < 7 ? '#ffc07a' : '#fff3c4';
+    ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.fill();
+  } else { // 달
+    const hh = h >= 19 ? h - 19 : h + 5;
+    const t = hh / 10.6;
+    const sx = VW * (0.12 + 0.76 * t), sy = VH * 0.6 - Math.sin(t * Math.PI) * VH * 0.45;
+    ctx.fillStyle = 'rgba(245,243,225,0.95)';
+    ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = rgbCss(env.skyTopRgb);
+    ctx.beginPath(); ctx.arc(sx + 4.5, sy - 2.5, 9, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawCity(env) {
+  const z = cam.zoom;
+  const groundSY = VH / 2 - cam.y * z;
+  const s = Math.sqrt(clamp(z, 0.45, 2));
+  const tone = mixRgb(DAY_CITY, NIGHT_CITY, env.dark);
+  for (const L of CITY_LAYERS) {
+    const base = VH / 2 + (groundSY - VH / 2) * L.k + 20 * s;
+    if (base - L.maxH * s > VH) continue;
+    ctx.fillStyle = rgbCss(mixRgb(env.skyBotRgb, tone, L.mix));
+    const period = L.period * s;
+    let off = (-cam.x * z * L.k) % period; if (off > 0) off -= period;
+    const winOn = L.win && env.dark > 0.05;
+    const visible = [];
+    for (let ox = off; ox < VW; ox += period) {
+      for (const b of L.list) {
+        const bx = ox + b.x * s, bw = b.w * s;
+        if (bx > VW || bx + bw < 0) continue;
+        const top = base - b.h * s;
+        ctx.fillRect(bx, top, bw, VH - top + 2);
+        if (b.roof > 0.82) ctx.fillRect(bx + bw / 2 - 0.8, top - 12 * s, 1.6, 12 * s);
+        else if (b.roof > 0.6) ctx.fillRect(bx + bw * 0.2, top - 7 * s, bw * 0.6, 7 * s);
+        if (winOn) visible.push(bx, top, bw, b.seed);
+      }
+    }
+    if (winOn) {
+      ctx.fillStyle = `rgba(255,212,140,${0.75 * env.dark})`;
+      const gap = 7 * s, ww = 2.2 * s;
+      for (let i = 0; i < visible.length; i += 4) {
+        const bx = visible[i], top = visible[i + 1], bw = visible[i + 2], seed = visible[i + 3];
+        const cols = Math.floor((bw - 4 * s) / gap), rows = Math.floor((Math.min(base, VH) - top - 6 * s) / gap);
+        for (let r = 0; r < rows && r < 40; r++) for (let c = 0; c < cols; c++) {
+          if (hash3(seed, r, c) < 0.28) ctx.fillRect(bx + 3 * s + c * gap, top + 5 * s + r * gap, ww, ww * 1.3);
+        }
+      }
+    }
+  }
+}
+
+function drawGround(view, env) {
+  const l = view.l - 20, r = view.r + 20;
+  if (view.b < -10) return;
+  ctx.fillStyle = '#5b4a3d'; ctx.fillRect(l, 0, r - l, Math.max(view.b, 0) + 40);
+  ctx.fillStyle = '#4c3e33'; ctx.fillRect(l, 26, r - l, 3);
+  ctx.fillStyle = '#a9adb3'; ctx.fillRect(l, -1, r - l, 7);
+  ctx.fillStyle = '#8c9097'; ctx.fillRect(l, 6, r - l, 1.5);
+  ctx.fillStyle = '#3a3e46'; ctx.fillRect(l, 7.5, r - l, 16);
+  ctx.fillStyle = '#d9d2a0';
+  for (let x = Math.floor(l / 40) * 40; x < r; x += 40) ctx.fillRect(x, 15, 18, 1.5);
+  ctx.fillStyle = '#c7b793'; ctx.fillRect(0, -1, GW * CW, 2.5); // 땅 경계
+  ctx.fillStyle = '#7e8590'; ctx.fillRect(-2, -8, 2, 8); ctx.fillRect(GW * CW, -8, 2, 8);
+  if (env.dark > 0.01) { ctx.fillStyle = `rgba(5,8,22,${0.5 * env.dark})`; ctx.fillRect(l, -1, r - l, Math.max(view.b, 0) + 42); }
+}
+
+function drawBuildGrid(view) {
+  const top = Math.min(CONFIG.MAX_FLOOR, Math.max(R.maxFloor + 2, 3));
+  const f0 = Math.max(1, view.fMin), f1 = Math.min(top, view.fMax);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1 / cam.zoom;
+  ctx.beginPath();
+  for (let f = f0; f <= f1; f++) {
+    const y = -f * FH;
+    ctx.moveTo(0, y); ctx.lineTo(GW * CW, y);
+  }
+  if (f1 >= f0) for (let c = 0; c <= GW; c++) { ctx.moveTo(c * CW, -(f0 - 1) * FH); ctx.lineTo(c * CW, -f1 * FH); }
+  ctx.stroke();
+  // 층수 한도
+  const yMax = -CONFIG.MAX_FLOOR * FH;
+  if (yMax > view.t && yMax < view.b) {
+    ctx.strokeStyle = 'rgba(255,90,95,0.8)'; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(-CW, yMax); ctx.lineTo((GW + 1) * CW, yMax); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,120,120,0.95)'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('최고 ' + CONFIG.MAX_FLOOR + '층', 2, yMax - 2);
+  }
+}
+
+/* 시설 그리기 함수(FACILITY_TYPES에서 참조) */
+function drawWindowBand(c, x, y, w, h, env, lit) {
+  const n = Math.round(w / CW);
+  c.fillStyle = lit ? env.glassLit : env.glassDark;
+  for (let i = 0; i < n; i++) c.fillRect(x + i * CW + 3, y + 4, CW - 6, h * 0.3);
+  if (env.dark < 0.6) {
+    c.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let i = 0; i < n; i++) c.fillRect(x + i * CW + 4, y + 5, 1.5, h * 0.3 - 2);
+  }
+}
+function drawLobby(c, fac, x, y, w, h, env, lit, f) {
+  c.fillStyle = '#efe4cc'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#d8c6a1'; c.fillRect(x, y, w, 2.5);
+  c.fillStyle = env.glassLit; c.fillRect(x + 2, y + 5, w - 4, h * 0.42);
+  c.fillStyle = 'rgba(255,255,255,0.3)'; c.fillRect(x + 3.5, y + 6, 1.5, h * 0.42 - 2);
+  const tw = w / 2;
+  for (let i = 0; i < 2; i++) { c.fillStyle = ((fac.x * 2 + i) % 2) ? '#cdbb98' : '#e2d3b5'; c.fillRect(x + i * tw, y + h - 8, tw, 5.5); }
+  if (fac.x % 4 === 1) { // 화분
+    const px = x + w / 2, py = y + h - 8;
+    c.fillStyle = '#b8683a';
+    c.beginPath(); c.moveTo(px - 4, py - 6); c.lineTo(px + 4, py - 6); c.lineTo(px + 3, py); c.lineTo(px - 3, py); c.closePath(); c.fill();
+    c.fillStyle = '#3f9b5b';
+    c.beginPath(); c.ellipse(px - 3, py - 11, 3, 5.5, -0.5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(px + 3, py - 11, 3, 5.5, 0.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#52b56f';
+    c.beginPath(); c.ellipse(px, py - 13, 2.6, 6, 0, 0, Math.PI * 2); c.fill();
+  } else if (fac.x % 8 === 3) { // 안내 데스크
+    c.fillStyle = '#8b6b4a'; c.fillRect(x + 3, y + h - 15, w - 6, 7);
+    c.fillStyle = '#a5845f'; c.fillRect(x + 2, y + h - 16, w - 4, 2);
+  }
+  c.fillStyle = 'rgba(150,195,225,0.75)'; c.strokeStyle = '#7b8794'; c.lineWidth = 1;
+  if (!cellAt(f, fac.x - 1)) { c.fillRect(x, y + 7, 4, h - 12); c.strokeRect(x + 0.5, y + 7.5, 3.5, h - 13); }
+  if (!cellAt(f, fac.x + 1)) { c.fillRect(x + w - 4, y + 7, 4, h - 12); c.strokeRect(x + w - 4, y + 7.5, 3.5, h - 13); }
+}
+function drawFloorCell(c, fac, x, y, w, h, env) {
+  c.fillStyle = '#cfd4db'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#b5bcc6'; c.fillRect(x, y + h - 8, w, 5.5);
+  c.fillStyle = env.dark > 0.3 ? '#fff1c4' : '#eef2f6'; c.fillRect(x + w / 2 - 3, y + 2.5, 6, 1.5);
+  if (fac.x % 3 === 0) { c.fillStyle = '#bcc3cc'; c.fillRect(x, y, 3, h); }
+}
+function drawOffice(c, fac, x, y, w, h, env, lit) {
+  c.fillStyle = '#dde6ef'; c.fillRect(x, y, w, h);
+  drawWindowBand(c, x, y, w, h, env, lit);
+  c.fillStyle = '#8fa0b5'; c.fillRect(x, y + h - 7, w, 4.5);
+  const n = Math.round(w / CW);
+  for (let i = 0; i < n; i++) {
+    const cx = x + i * CW;
+    c.fillStyle = '#4b5563'; c.fillRect(cx + CW * 0.66, y + h - 13, 4, 3); c.fillRect(cx + CW * 0.66 + 1.3, y + h - 10, 1.4, 3);
+    c.fillStyle = '#9c7a54'; c.fillRect(cx + 2, y + h - 15, CW - 8, 2.5);
+    c.fillRect(cx + 3, y + h - 12.5, 1.5, 5.5); c.fillRect(cx + CW - 8, y + h - 12.5, 1.5, 5.5);
+    c.fillStyle = '#2b3240'; c.fillRect(cx + 5, y + h - 21, 7, 5.5); c.fillRect(cx + 8, y + h - 15.5, 1, 1);
+    c.fillStyle = lit ? '#8fd3ff' : '#4a5567'; c.fillRect(cx + 6, y + h - 20, 5, 3.5);
+  }
+  c.fillStyle = '#b5c0cc'; c.fillRect(x, y, 1.5, h); c.fillRect(x + w - 1.5, y, 1.5, h);
+}
+function drawCondo(c, fac, x, y, w, h, env, lit) {
+  c.fillStyle = '#f3e1cf'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#e6cdb4'; c.fillRect(x, y + h - 13, w, 10);
+  drawWindowBand(c, x, y, w, h, env, lit);
+  c.fillStyle = '#b98b63'; c.fillRect(x, y + h - 5, w, 2.5);
+  const mid = x + w * 0.5;
+  c.fillStyle = '#d8bfa6'; c.fillRect(mid - 1, y + 3, 2, h - 8);
+  // 소파
+  const sx = x + 5, sw = w * 0.5 - 13;
+  c.fillStyle = '#5f7fb0'; rr(c, sx, y + h - 17, sw, 7, 2); c.fill();
+  c.fillStyle = '#7393c6'; rr(c, sx - 1, y + h - 11.5, sw + 2, 6, 2); c.fill();
+  c.fillStyle = '#4e6a96'; c.fillRect(sx - 2.5, y + h - 14, 3, 9); c.fillRect(sx + sw - 0.5, y + h - 14, 3, 9);
+  // 스탠드
+  c.fillStyle = '#8a6d55'; c.fillRect(mid - 6, y + h - 19, 1.2, 14);
+  c.fillStyle = lit && env.dark > 0.2 ? '#ffe7a3' : '#f1d9b5';
+  c.beginPath(); c.moveTo(mid - 9, y + h - 18); c.lineTo(mid - 2.8, y + h - 18); c.lineTo(mid - 4.2, y + h - 23); c.lineTo(mid - 7.6, y + h - 23); c.closePath(); c.fill();
+  // 침대
+  const bx = mid + 4, bw = w * 0.5 - 8;
+  c.fillStyle = '#8b5e3c'; c.fillRect(bx, y + h - 19, 3, 14);
+  c.fillStyle = '#a4704a'; c.fillRect(bx, y + h - 10, bw, 5);
+  c.fillStyle = '#fbfbfb'; c.fillRect(bx + 3, y + h - 13.5, bw - 3, 3.5);
+  c.fillStyle = '#e07a5f'; c.fillRect(bx + bw * 0.42, y + h - 14, bw * 0.58, 4.5);
+  c.fillStyle = '#ffffff'; rr(c, bx + 3.5, y + h - 16, 7, 3, 1.5); c.fill();
+  c.fillStyle = '#d9c2aa'; c.fillRect(x, y, 1.5, h); c.fillRect(x + w - 1.5, y, 1.5, h);
+}
+function drawShaft(c, fac, x, y, w, h, env, lit, f) {
+  c.fillStyle = '#232733'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#353b4b'; c.fillRect(x + 3, y, 2, h); c.fillRect(x + w - 5, y, 2, h);
+  c.strokeStyle = 'rgba(200,210,230,0.28)'; c.lineWidth = 1;
+  c.strokeRect(x + 5.5, y + 5.5, w - 11, h - 8.5);
+  if (fac.car) {
+    const q = fac.car.waiting[f];
+    c.fillStyle = q && q.length ? '#ffb347' : '#556070';
+    c.beginPath(); c.arc(x + w / 2, y + 3.5, 1.6, 0, Math.PI * 2); c.fill();
+  }
+}
+
+function drawPerson(c, x, y, ci, phase, walking) {
+  const bob = walking ? Math.abs(Math.sin(phase)) * 1.3 : 0;
+  const by = y - bob;
+  c.fillStyle = '#2d3142';
+  if (walking) {
+    const s = Math.sin(phase) * 1.2;
+    c.fillRect(x - 1.9 + s, by - 4, 1.5, 4); c.fillRect(x + 0.4 - s, by - 4, 1.5, 4);
+  } else { c.fillRect(x - 1.9, by - 4, 1.5, 4); c.fillRect(x + 0.4, by - 4, 1.5, 4); }
+  c.fillStyle = CLOTHES[ci % CLOTHES.length]; rr(c, x - 3, by - 10.5, 6, 7, 2.2); c.fill();
+  c.fillStyle = SKINS[(ci >> 3) % SKINS.length];
+  c.beginPath(); c.arc(x, by - 13, 2.7, 0, Math.PI * 2); c.fill();
+  c.fillStyle = HAIR[(ci >> 1) % HAIR.length];
+  c.beginPath(); c.arc(x, by - 13.5, 2.75, Math.PI, 0); c.fill();
+}
+
+function drawFacilityFloor(fac, f, env) {
+  const T = FT[fac.type];
+  const x = fac.x * CW, y = -f * FH, w = fac.w * CW, h = FH;
+  const lit = T.isLit ? T.isLit(fac, env) : fac.inside > 0;
+  T.draw(ctx, fac, x, y, w, h, env, lit, f);
+  if (T.tenancy) {
+    for (const id of fac.tenants) {
+      const p = R.personMap.get(id);
+      if (p && p.state === 'inside') drawPerson(ctx, homeSpot(p, fac) * CW, y + h - 2.5, p.color, 0, false);
+    }
+  }
+  if (env.dark > 0.01 && !T.noNightShade) {
+    ctx.fillStyle = lit ? `rgba(255,190,110,${0.1 * env.dark})` : `rgba(6,10,28,${0.55 * env.dark})`;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.fillStyle = '#4a505c'; ctx.fillRect(x, y + h - 2.5, w, 2.5); // 층 바닥 슬래브
+  if (T.tenancy && fac.status === 'vacant') {
+    ctx.fillStyle = 'rgba(235,238,245,0.35)'; ctx.fillRect(x, y, w, h - 2.5);
+    const tw = Math.min(w - 8, 44);
+    ctx.fillStyle = fac.reason ? 'rgba(200,50,55,0.9)' : 'rgba(30,38,64,0.85)';
+    rr(ctx, x + w / 2 - tw / 2, y + h / 2 - 7, tw, 13, 4); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(fac.reason ? '공실 !' : '공실', x + w / 2, y + h / 2 - 0.5);
+  }
+}
+function drawFacilities(view, env) {
+  for (const fac of R.facMap.values()) {
+    const top = topOf(fac);
+    if (top < view.fMin || fac.floor > view.fMax) continue;
+    if ((fac.x + fac.w) * CW < view.l || fac.x * CW > view.r) continue;
+    const a = Math.max(fac.floor, view.fMin), b = Math.min(top, view.fMax);
+    for (let f = a; f <= b; f++) drawFacilityFloor(fac, f, env);
+  }
+}
+function drawElevatorCars(view, env) {
+  for (const e of R.elevators) {
+    const c = e.car; const pos = carPosition(e);
+    if (pos < view.fMin - 1 || pos > view.fMax + 1) continue;
+    const x = e.x * CW + 4, w = e.w * CW - 8, y = -pos * FH + 4, h = FH - 7;
+    ctx.strokeStyle = '#6a7286'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(x + w / 2, -topOf(e) * FH); ctx.lineTo(x + w / 2, y); ctx.stroke();
+    ctx.fillStyle = '#d8dde6'; rr(ctx, x, y, w, h, 2.5); ctx.fill();
+    ctx.strokeStyle = '#7d8698'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = env.dark > 0.3 ? '#fff0c8' : '#f4f6f9'; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    const n = c.riders.length;
+    const show = Math.min(n, 6);
+    for (let i = 0; i < show; i++) {
+      const p = R.personMap.get(c.riders[i]);
+      const px = x + 5 + (i % 3) * ((w - 10) / 2), py = y + h - 3 - (i >= 3 ? 3 : 0);
+      drawPerson(ctx, px, py, p ? p.color : i, 0, false);
+    }
+    const open = c.phase === 'door';
+    ctx.fillStyle = 'rgba(160,170,188,0.85)';
+    if (open) { ctx.fillRect(x + 2, y + 2, 3, h - 4); ctx.fillRect(x + w - 5, y + 2, 3, h - 4); }
+    else { ctx.globalAlpha = 0.6; ctx.fillRect(x + 2, y + 2, w - 4, h - 4); ctx.globalAlpha = 1; ctx.fillStyle = '#7d8698'; ctx.fillRect(x + w / 2 - 0.4, y + 2, 0.8, h - 4); }
+    if (n > 0) {
+      ctx.fillStyle = n >= CONFIG.ELEVATOR.CAPACITY ? '#e14b4f' : '#2f6fd6';
+      rr(ctx, x + w / 2 - 7, y + 2, 14, 9, 3); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 7.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(n), x + w / 2, y + 6.8);
+    }
+  }
+}
+function drawWaiting(view) {
+  for (const e of R.elevators) {
+    const cx = shaftCenter(e) * CW;
+    for (const k in e.car.waiting) {
+      const f = Number(k); if (f < view.fMin || f > view.fMax) continue;
+      const q = e.car.waiting[k];
+      const leftOK = walkable(f, e.x - 1), rightOK = walkable(f, e.x + e.w);
+      const yb = -(f - 1) * FH - 2.5;
+      for (let i = 0; i < q.length && i < 30; i++) {
+        const p = R.personMap.get(q[i]); if (!p) continue;
+        let side, idx;
+        if (leftOK && rightOK) { side = i % 2 ? 1 : -1; idx = Math.floor(i / 2); }
+        else { side = leftOK ? -1 : 1; idx = i; }
+        const px = cx + side * (CW * (e.w / 2 + 0.3) + idx * CW * 0.36);
+        drawPerson(ctx, px, yb, p.color, 0, false);
+      }
+    }
+  }
+}
+function drawWalkers(view) {
+  for (const p of R.active) {
+    if (p.state !== 'walking' || p.floor < view.fMin || p.floor > view.fMax) continue;
+    const px = p.x * CW; if (px < view.l - 10 || px > view.r + 10) continue;
+    drawPerson(ctx, px, -(p.floor - 1) * FH - 2.5, p.color, p.walkPhase, true);
+  }
+}
+function drawPreview(view, env) {
+  const pv = UI.preview; if (!pv || !pv.res || !pv.res.area) return;
+  const res = pv.res, T = FT[pv.typeKey], a = res.area;
+  if (res.ok) {
+    ctx.globalAlpha = 0.55;
+    for (const it of res.items) {
+      const ghost = { id: 0, type: pv.typeKey, floor: it.floor, top: it.top, x: it.x, w: it.w, status: 'none', tenants: [], inside: 0, car: null };
+      for (let f = it.floor; f <= it.top; f++) T.draw(ctx, ghost, it.x * CW, -f * FH, it.w * CW, FH, env, true, f);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const x = a.x * CW, y = -a.top * FH, w = a.w * CW, h = (a.top - a.floor + 1) * FH;
+  ctx.fillStyle = res.ok ? 'rgba(60,210,110,0.3)' : 'rgba(235,60,65,0.38)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = res.ok ? '#3ecf7a' : '#ff5a5f'; ctx.lineWidth = 2 / cam.zoom;
+  ctx.strokeRect(x, y, w, h);
+}
+function drawSelection() {
+  if (!UI.selectedId) return;
+  const fac = R.facMap.get(UI.selectedId); if (!fac) { UI.selectedId = 0; return; }
+  const x = fac.x * CW, y = -topOf(fac) * FH, w = fac.w * CW, h = (topOf(fac) - fac.floor + 1) * FH;
+  ctx.strokeStyle = UI.tool === 'demolish' ? '#ff5a5f' : '#ffd24a'; ctx.lineWidth = 2.5 / cam.zoom;
+  ctx.strokeRect(x, y, w, h);
+}
+function drawFloorLabels(view) {
+  const z = cam.zoom;
+  const top = Math.min(CONFIG.MAX_FLOOR, Math.max(R.maxFloor + 2, 3));
+  const step = z * FH >= 16 ? 1 : 5;
+  const sx = worldToScreen(-0.3 * CW, 0).x;
+  if (sx < 14) return;
+  ctx.font = '600 11px -apple-system,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let f = Math.max(1, view.fMin); f <= Math.min(top, view.fMax); f++) {
+    if (f !== 1 && f % step) continue;
+    const sy = worldToScreen(0, -(f - 0.5) * FH).y;
+    ctx.fillStyle = 'rgba(10,14,30,0.55)'; ctx.fillText(f + 'F', sx + 1, sy + 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText(f + 'F', sx, sy);
+  }
+}
+function drawPreviewLabel() {
+  const pv = UI.preview; if (!pv || !pv.res || !pv.res.area) return;
+  const res = pv.res, a = res.area, T = FT[pv.typeKey];
+  const p = worldToScreen((a.x + a.w / 2) * CW, -a.top * FH);
+  const text = res.ok ? `${T.name} · ${fmtMoney(res.cost)}` : res.reason;
+  ctx.font = 'bold 13px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width + 18;
+  const lx = clamp(p.x, tw / 2 + 4, VW - tw / 2 - 4), ly = clamp(p.y - 16, 16, VH - 16);
+  ctx.fillStyle = res.ok ? 'rgba(25,120,65,0.95)' : 'rgba(190,40,45,0.95)';
+  rr(ctx, lx - tw / 2, ly - 12, tw, 24, 12); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(text, lx, ly + 0.5);
+}
+
+function render(ts) {
+  const env = computeEnv();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawSky(env, ts);
+  drawCity(env);
+  const z = cam.zoom;
+  ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (VW / 2 - cam.x * z), DPR * (VH / 2 - cam.y * z));
+  const view = { l: cam.x - VW / 2 / z, r: cam.x + VW / 2 / z, t: cam.y - VH / 2 / z, b: cam.y + VH / 2 / z };
+  view.fMin = Math.floor(-view.b / FH);
+  view.fMax = Math.floor(-view.t / FH) + 1;
+  drawGround(view, env);
+  if (UI.tool && FT[UI.tool]) drawBuildGrid(view);
+  drawFacilities(view, env);
+  drawElevatorCars(view, env);
+  drawWaiting(view);
+  drawWalkers(view);
+  drawPreview(view, env);
+  drawSelection();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawFloorLabels(view);
+  drawPreviewLabel();
+}
+
+/* =====================================================================
+ * 입력 — 한 손가락: 이동(배치 모드의 로비·바닥·엘리베이터는 범위 고르기), 두 손가락: 이동+확대
+ *        PC: 왼쪽 끌기 = 같은 동작, 오른쪽/가운데 끌기 = 항상 이동, 휠 = 확대·축소
+ * ===================================================================== */
+const pointers = new Map();
+let gest = null;
+function evPos(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function zoomAt(sx, sy, factor) {
+  const before = screenToWorld(sx, sy);
+  cam.zoom = clamp(cam.zoom * factor, CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
+  cam.x = before.x - (sx - VW / 2) / cam.zoom;
+  cam.y = before.y - (sy - VH / 2) / cam.zoom;
+  clampCam();
+}
+function pinchInfo() {
+  const pts = Array.from(pointers.values());
+  const a = pts[0], b = pts[1];
+  return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+function startPinch() {
+  const pi = pinchInfo();
+  gest = { kind: 'pinch', d0: pi.d, z0: cam.zoom, wm: screenToWorld(pi.mid.x, pi.mid.y) };
+}
+cv.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 무시 */ }
+  const pt = evPos(e);
+  pointers.set(e.pointerId, pt);
+  if (pointers.size === 1) {
+    const forcePan = e.pointerType === 'mouse' && e.button !== 0;
+    gest = { kind: forcePan ? 'pan' : 'pending', id: e.pointerId, sx: pt.x, sy: pt.y, lx: pt.x, ly: pt.y };
+  } else if (pointers.size === 2) {
+    if (gest && gest.kind === 'select') { UI.preview = gest.prevPreview; updateBuildBar(); }
+    startPinch();
+  }
+});
+cv.addEventListener('pointermove', function (e) {
+  if (!pointers.has(e.pointerId)) return;
+  e.preventDefault();
+  const pt = evPos(e);
+  pointers.set(e.pointerId, pt);
+  if (!gest) return;
+  if (gest.kind === 'pinch') {
+    if (pointers.size < 2) return;
+    const pi = pinchInfo();
+    cam.zoom = clamp(gest.z0 * pi.d / gest.d0, CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
+    cam.x = gest.wm.x - (pi.mid.x - VW / 2) / cam.zoom;
+    cam.y = gest.wm.y - (pi.mid.y - VH / 2) / cam.zoom;
+    clampCam();
+    return;
+  }
+  if (e.pointerId !== gest.id) return;
+  if (gest.kind === 'pending') {
+    if (Math.hypot(pt.x - gest.sx, pt.y - gest.sy) < CONFIG.TAP_SLOP) return;
+    const T = UI.tool && FT[UI.tool];
+    if (T && (T.placement === 'cells' || T.placement === 'shaft')) {
+      gest.kind = 'select'; gest.prevPreview = UI.preview; gest.start = screenToCell(gest.sx, gest.sy);
+    } else gest.kind = 'pan';
+  }
+  if (gest.kind === 'pan') {
+    cam.x -= (pt.x - gest.lx) / cam.zoom;
+    cam.y -= (pt.y - gest.ly) / cam.zoom;
+    clampCam();
+  } else if (gest.kind === 'select') {
+    setPreviewRange(gest.start, screenToCell(pt.x, pt.y));
+  }
+  gest.lx = pt.x; gest.ly = pt.y;
+});
+function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
+  const pt = evPos(e);
+  pointers.delete(e.pointerId);
+  if (!gest) return;
+  if (gest.kind === 'pinch') {
+    if (pointers.size === 1) {
+      const entry = Array.from(pointers.entries())[0];
+      gest = { kind: 'pan', id: entry[0], sx: entry[1].x, sy: entry[1].y, lx: entry[1].x, ly: entry[1].y };
+    } else if (pointers.size === 0) gest = null;
+    return;
+  }
+  if (e.pointerId !== gest.id) return;
+  if (gest.kind === 'pending' && e.type === 'pointerup') handleTap(pt.x, pt.y);
+  gest = null;
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  const pt = evPos(e);
+  let dy = e.deltaY; if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 300;
+  zoomAt(pt.x, pt.y, Math.exp(-dy * 0.0015));
+}, { passive: false });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+// 페이지 확대·스크롤 막기(iOS Safari)
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('gesturechange', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+document.addEventListener('touchmove', function (e) {
+  if (e.touches.length > 1) { e.preventDefault(); return; }
+  if (!(e.target.closest && e.target.closest('.scrollable'))) e.preventDefault();
+}, { passive: false });
+
+function handleTap(sx, sy) {
+  const cell = screenToCell(sx, sy);
+  if (UI.tool && FT[UI.tool]) { setPreviewRange(cell, cell); return; }
+  const fac = facAt(cell.f, cell.c);
+  if (UI.tool === 'demolish') {
+    if (fac) openDemolish(fac); else { closeSheet(); }
+    return;
+  }
+  if (fac) openInfo(fac); else closeSheet();
+}
+function setPreviewRange(a, b) {
+  const key = UI.tool; const T = FT[key]; if (!T) return;
+  let args;
+  if (T.placement === 'cells') args = { floor: a.f, x0: a.c, x1: b.c };
+  else if (T.placement === 'shaft') args = { x: Math.round(a.wx - T.width / 2), f0: a.f, f1: b.f };
+  else args = { floor: b.f, x: Math.round(b.wx - T.width / 2) };
+  UI.preview = { typeKey: key, args, res: validatePlacement(key, args) };
+  updateBuildBar();
+}
+
+/* =====================================================================
+ * UI
+ * ===================================================================== */
+const $ = id => document.getElementById(id);
+let toastTimer = 0;
+function toast(msg, kind) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'show' + (kind ? ' ' + kind : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, CONFIG.TOAST_MS);
+}
+function copyText(text) {
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select(); ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) { return false; }
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+  }
+  return Promise.resolve(fallback());
+}
+
+function buildToolbar() {
+  const box = $('tools'); box.innerHTML = '';
+  const add = (key, name, price, swatch) => {
+    const b = document.createElement('button');
+    b.className = 'btn tool'; b.dataset.tool = key;
+    b.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="pr"></span>';
+    b.querySelector('.sw').style.background = swatch;
+    b.querySelector('.nm').textContent = name;
+    b.querySelector('.pr').textContent = price;
+    b.addEventListener('click', () => setTool(key));
+    box.appendChild(b);
+  };
+  for (const key of Object.keys(FT)) { const T = FT[key]; if (!T.hidden) add(key, T.name, T.priceLabel, T.swatch); }
+  const sep = document.createElement('div'); sep.className = 'toolSep'; box.appendChild(sep);
+  add('demolish', '철거', '환불 없음', '#ff5a5f');
+  add('info', '정보', '탭해서 보기', '#7fb7ff');
+}
+function setTool(t) {
+  if (UI.tool === t) t = null;
+  UI.tool = t; UI.preview = null;
+  closeSheet();
+  document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  const T = t && FT[t];
+  let hint = '';
+  if (T) {
+    if (T.placement === 'cells') hint = `${T.name}: 탭하거나 가로로 끌어서 칸 고르기 · 두 손가락으로 이동`;
+    else if (T.placement === 'shaft') hint = `${T.name}: 탭하거나 위아래로 끌어서 운행 구간 고르기 · 두 손가락으로 이동`;
+    else hint = `${T.name}: 놓을 곳을 탭하기`;
+  } else if (t === 'demolish') hint = '철거: 없앨 시설을 탭하기';
+  else if (t === 'info') hint = '정보: 시설을 탭하기';
+  $('hint').textContent = hint;
+  $('hint').classList.toggle('hidden', !hint);
+  updateBuildBar();
+}
+function updateBuildBar() {
+  const pv = UI.preview;
+  const bar = $('buildBar');
+  if (!pv || !pv.res) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  const ok = $('buildOk');
+  ok.textContent = pv.res.ok ? `건설 (${fmtMoney(pv.res.cost)})` : `건설 불가 · ${pv.res.reason}`;
+  ok.disabled = !pv.res.ok;
+}
+$('buildOk').addEventListener('click', function () {
+  const pv = UI.preview; if (!pv) return;
+  pv.res = validatePlacement(pv.typeKey, pv.args);
+  if (!pv.res.ok) { updateBuildBar(); toast('지을 수 없습니다: ' + pv.res.reason, 'bad'); return; }
+  performBuild(pv.res);
+  UI.preview = null;
+  updateBuildBar();
+});
+$('buildCancel').addEventListener('click', function () { UI.preview = null; updateBuildBar(); });
+
+/* 아래쪽 패널(정보 / 철거 확인) */
+function openInfo(fac) {
+  UI.sheet = { mode: 'info', id: fac.id }; UI.selectedId = fac.id;
+  $('sheetBtns').innerHTML = '';
+  renderSheet();
+  $('sheet').classList.remove('hidden');
+}
+function openDemolish(fac) {
+  UI.sheet = { mode: 'demolish', id: fac.id }; UI.selectedId = fac.id;
+  const T = FT[fac.type]; const chk = canDemolish(fac);
+  $('sheetTitle').textContent = `${T.name} 철거`;
+  const body = $('sheetBody'); body.innerHTML = '';
+  const p = document.createElement('p');
+  if (chk.ok) {
+    const people = (fac.tenants ? fac.tenants.length : 0) + (fac.car ? fac.car.riders.length + waitingCount(fac) : 0);
+    p.textContent = `${fac.floor}층${topOf(fac) !== fac.floor ? '~' + topOf(fac) + '층' : ''}의 ${T.name}을(를) 철거할까요? 환불은 없습니다.` +
+      (people ? ` 안에 있던 ${people}명은 빌딩 밖으로 나갑니다.` : '');
+  } else p.textContent = chk.reason;
+  body.appendChild(p);
+  const btns = $('sheetBtns'); btns.innerHTML = '';
+  if (chk.ok) {
+    const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = '철거';
+    yes.addEventListener('click', () => {
+      const f = R.facMap.get(fac.id);
+      if (f) { const c2 = canDemolish(f); if (c2.ok) demolishFacility(f); else toast(c2.reason, 'bad'); }
+      closeSheet();
+    });
+    btns.appendChild(yes);
+  }
+  const no = document.createElement('button'); no.className = 'btn'; no.textContent = chk.ok ? '취소' : '확인';
+  no.addEventListener('click', closeSheet);
+  btns.appendChild(no);
+  $('sheet').classList.remove('hidden');
+}
+function closeSheet() {
+  UI.sheet = null; UI.selectedId = 0;
+  $('sheet').classList.add('hidden');
+}
+$('sheetClose').addEventListener('click', closeSheet);
+
+function describeFacility(fac) {
+  const T = FT[fac.type]; const rows = [];
+  if (T.isElevator) {
+    const c = fac.car; const n = topOf(fac) - fac.floor + 1;
+    rows.push(['운행 구간', `${fac.floor}층 ~ ${topOf(fac)}층 (${n}개 층)`]);
+    const phase = c.phase === 'door' ? '문 열림' : c.phase === 'move' ? (c.dir > 0 ? '올라가는 중' : '내려가는 중') : '대기';
+    rows.push(['칸 위치', `${c.floor}층 · ${phase}`]);
+    rows.push(['탑승 인원', `${c.riders.length} / ${CONFIG.ELEVATOR.CAPACITY}명`]);
+    const parts = [];
+    for (const k of Object.keys(c.waiting).sort((a, b) => b - a)) if (c.waiting[k].length) parts.push(`${k}층 ${c.waiting[k].length}`);
+    rows.push(['대기 인원', `${waitingCount(fac)}명` + (parts.length ? ` (${parts.slice(0, 6).join(', ')}${parts.length > 6 ? ' …' : ''})` : '')]);
+    rows.push(['하루 운영비', `-${fmtMoney(T.dailyExpense)}`]);
+  } else if (T.tenancy) {
+    rows.push(['위치', `${fac.floor}층`]);
+    let status;
+    if (fac.status === 'occupied') status = '입주';
+    else if (fac.reason) status = `공실 — ${fac.reason}`;
+    else if (fac.moveInAt != null) status = '공실 — 입주자를 찾는 중';
+    else status = '공실';
+    rows.push(['상태', status]);
+    const role = PERSON_ROLES[T.tenancy.role];
+    if (fac.status === 'occupied') rows.push(['인원', `${role.label} ${fac.tenants.length}명 (지금 안에 ${fac.inside}명)`]);
+    else rows.push(['인원', `0명 (입주하면 ${T.tenancy.min === T.tenancy.max ? T.tenancy.min : T.tenancy.min + '~' + T.tenancy.max}명)`]);
+    rows.push(['하루 수입', fac.status === 'occupied' ? `+${fmtMoney(T.dailyIncome)} (${T.incomeLabel})` : `0만 (입주하면 +${fmtMoney(T.dailyIncome)})`]);
+    if (T.tenancy.moveInFee) rows.push(['입주금', `${fmtMoney(T.tenancy.moveInFee)} (입주할 때 한 번)`]);
+  } else {
+    rows.push(['위치', `${fac.floor}층 · ${fac.x + 1}번째 칸`]);
+    rows.push(['역할', T.role || '-']);
+    rows.push(['하루 수입', '0만']);
+  }
+  return { title: T.name, rows };
+}
+function renderSheet() {
+  if (!UI.sheet || UI.sheet.mode !== 'info') return;
+  const fac = R.facMap.get(UI.sheet.id);
+  if (!fac) { closeSheet(); return; }
+  const d = describeFacility(fac);
+  $('sheetTitle').textContent = d.title;
+  const table = document.createElement('table');
+  for (const r of d.rows) {
+    const tr = document.createElement('tr');
+    const a = document.createElement('td'); a.textContent = r[0];
+    const b = document.createElement('td'); b.textContent = r[1];
+    tr.appendChild(a); tr.appendChild(b); table.appendChild(tr);
+  }
+  const body = $('sheetBody'); body.innerHTML = ''; body.appendChild(table);
+}
+
+/* 위쪽 상태 막대 */
+const uiCache = {};
+function setText(id, text) { if (uiCache[id] !== text) { uiCache[id] = text; $(id).textContent = text; } }
+function updateUI() {
+  setText('money', fmtMoney(G.money));
+  $('money').classList.toggle('neg', G.money < 0);
+  const d = dayIndex(G.time); const wd = weekdayOf(d);
+  const dateKey = d + ':' + wd;
+  if (uiCache.date !== dateKey) {
+    uiCache.date = dateKey;
+    const el = $('date'); el.innerHTML = '';
+    el.appendChild(document.createTextNode(`${d + 1}일차 `));
+    const s = document.createElement('span'); s.textContent = `(${CONFIG.WEEKDAY_NAMES[wd]})`;
+    if (isWeekend(d)) s.className = 'we';
+    el.appendChild(s);
+  }
+  const m = Math.floor(G.time % 1440);
+  setText('clock', `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}${UI.speed === CONFIG.DEV_SPEED ? ' ·16×' : ''}`);
+  setText('pop', '👤 ' + R.personMap.size.toLocaleString('ko-KR'));
+  const sp = String(UI.speed);
+  if (uiCache.speed !== sp) {
+    uiCache.speed = sp;
+    document.querySelectorAll('#speedBtns .btn').forEach(b => b.classList.toggle('on', b.dataset.speed === sp));
+  }
+  if (UI.preview) { UI.preview.res = validatePlacement(UI.preview.typeKey, UI.preview.args); updateBuildBar(); }
+  if (UI.sheet && UI.sheet.mode === 'info') renderSheet();
+  if (UI.sheet && !R.facMap.get(UI.sheet.id)) closeSheet();
+}
+document.querySelectorAll('#speedBtns .btn').forEach(b => b.addEventListener('click', () => {
+  UI.speed = Number(b.dataset.speed); updateUI();
+}));
+
+/* 모달 */
+function openModal(title, bodyHtml, buttons) {
+  const card = $('modalCard');
+  card.innerHTML = '<h2></h2><div class="mbody"></div><div class="btns"></div>';
+  card.querySelector('h2').textContent = title;
+  card.querySelector('.mbody').innerHTML = bodyHtml;
+  const bx = card.querySelector('.btns');
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
+    el.addEventListener('click', b.onClick);
+    bx.appendChild(el);
+  }
+  $('modal').classList.remove('hidden');
+  return card;
+}
+function closeModal() { $('modal').classList.add('hidden'); $('modalCard').innerHTML = ''; }
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+
+function openMenu() {
+  const t = dailyTotals();
+  let info = `<p>하루 예상: 수입 +${fmtMoney(t.income)} / 지출 -${fmtMoney(t.expense)}`;
+  if (G.lastSettle) info += `<br>지난 정산(${G.lastSettle.day}일차): +${fmtMoney(G.lastSettle.income)} / -${fmtMoney(G.lastSettle.expense)}`;
+  info += '</p><p style="font-size:12px;color:#9aa4c0">게임 1시간마다 자동 저장됩니다. Safari는 오래 쓰지 않으면 저장을 지울 수 있으니 가끔 저장 코드를 백업해 두세요.</p>';
+  openModal('메뉴', info, [
+    { label: '지금 저장', onClick: () => { saveGame(true); closeModal(); } },
+    { label: '저장 코드 내보내기', onClick: openExport },
+    { label: '저장 코드 가져오기', onClick: openImport },
+    { label: '새 게임', cls: 'danger', onClick: confirmNewGame },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+$('menuBtn').addEventListener('click', openMenu);
+
+function confirmNewGame() {
+  openModal('새 게임', '<p>새 게임을 시작할까요? 지금 빌딩과 자금은 모두 사라집니다.</p>', [
+    { label: '새 게임 시작', cls: 'danger', onClick: () => { newGame(); closeModal(); toast('새 게임을 시작했습니다'); } },
+    { label: '취소', onClick: closeModal },
+  ]);
+}
+function openExport() {
+  const code = encodeSave(buildSaveData());
+  const card = openModal('저장 코드 내보내기',
+    '<p>아래 코드를 복사해 메모 앱 등에 보관하세요.</p><textarea id="exportText" readonly></textarea><p id="mmsg" class="mmsg"></p>', [
+      { label: '복사', cls: 'primary', onClick: () => {
+        copyText(code).then(ok => {
+          const m = $('mmsg'); m.className = 'mmsg' + (ok ? ' good' : '');
+          m.textContent = ok ? '복사했습니다.' : '자동 복사가 안 됩니다. 글자를 길게 눌러 직접 복사해 주세요.';
+          if (!ok) { const ta = $('exportText'); ta.focus(); ta.select(); }
+        });
+      } },
+      { label: '닫기', onClick: closeModal },
+    ]);
+  card.querySelector('#exportText').value = code;
+}
+function openImport() {
+  openModal('저장 코드 가져오기',
+    '<p>내보내기로 받은 코드를 붙여 넣으세요. 지금 게임은 덮어씁니다.</p><textarea id="importText" placeholder="여기에 붙여 넣기"></textarea><p id="mmsg" class="mmsg"></p>', [
+      { label: '불러오기', cls: 'primary', onClick: () => {
+        const text = $('importText').value.trim();
+        const m = $('mmsg');
+        if (!text) { m.textContent = '코드를 붙여 넣어 주세요.'; return; }
+        const backup = buildSaveData();
+        try {
+          const data = decodeSave(text);
+          loadFromData(data);
+          saveGame();
+          closeModal();
+          toast('저장 코드를 불러왔습니다', 'good');
+        } catch (err) {
+          try { loadFromData(backup); } catch (_) { /* 무시 */ }
+          m.textContent = '불러오지 못했습니다: ' + (err && err.message ? err.message : err);
+        }
+      } },
+      { label: '취소', onClick: closeModal },
+    ]);
+}
+
+/* =====================================================================
+ * 저장
+ * ===================================================================== */
+function buildSaveData() {
+  return {
+    version: CONFIG.SAVE_VERSION,
+    savedAt: Date.now(),
+    money: G.money, time: G.time, nextId: G.nextId, lastSettle: G.lastSettle,
+    cam: { x: cam.x, y: cam.y, zoom: cam.zoom },
+    facilities: Array.from(R.facMap.values()),
+    people: Array.from(R.personMap.values()),
+  };
+}
+function saveGame(manual) {
+  if (!G) return;
+  try {
+    localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(buildSaveData()));
+    if (manual) toast('저장했습니다');
+  } catch (err) {
+    toast('저장하지 못했습니다: ' + (err && err.message ? err.message : err), 'bad');
+  }
+}
+// 저장 형식이 바뀌면 여기서 옛 형식을 새 형식으로 바꾼다
+function migrateSave(data) {
+  if (!data || typeof data !== 'object') throw new Error('저장 데이터가 비어 있습니다');
+  let v = typeof data.version === 'number' ? data.version : 1;
+  if (v > CONFIG.SAVE_VERSION) throw new Error(`더 새로운 버전(${v})의 저장입니다`);
+  // 예) if (v === 1) { data.something = ...; v = 2; }
+  data.version = v;
+  return data;
+}
+function encodeSave(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return 'MCR1.' + btoa(bin);
+}
+function decodeSave(text) {
+  text = text.replace(/\s+/g, '');
+  if (text.charAt(0) === '{') return JSON.parse(text);
+  if (text.indexOf('MCR1.') === 0) text = text.slice(5);
+  const bin = atob(text);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+function loadFromData(raw) {
+  const data = migrateSave(raw);
+  if (!Array.isArray(data.facilities) || !Array.isArray(data.people) || typeof data.time !== 'number') throw new Error('저장 형식이 올바르지 않습니다');
+  resetRuntime();
+  G = {
+    money: Number(data.money) || 0, time: data.time, nextId: Number(data.nextId) || 1,
+    lastSettle: data.lastSettle || null, nextVacancyCheck: data.time,
+  };
+  let maxId = 0;
+  for (const f of data.facilities) {
+    if (!f || !FT[f.type] || typeof f.id !== 'number') continue;
+    const T = FT[f.type];
+    if (f.top == null) f.top = f.floor;
+    f.tenants = Array.isArray(f.tenants) ? f.tenants : [];
+    f.inside = 0;
+    if (!f.status) f.status = T.tenancy ? 'vacant' : 'none';
+    if (T.isElevator) {
+      if (!f.car) f.car = newCar(f);
+      const c = f.car;
+      c.riders = Array.isArray(c.riders) ? c.riders : [];
+      c.waiting = c.waiting && typeof c.waiting === 'object' ? c.waiting : {};
+      c.floor = clamp(Math.round(c.floor || f.floor), f.floor, f.top);
+      c.progress = c.progress || 0; c.dir = c.dir || 0; c.timer = c.timer || 0;
+      if (['idle', 'move', 'door'].indexOf(c.phase) < 0) c.phase = 'idle';
+    }
+    addFacility(f);
+    maxId = Math.max(maxId, f.id);
+  }
+  for (const p of data.people) {
+    if (!p || typeof p.id !== 'number' || !PERSON_ROLES[p.role] || !R.facMap.has(p.home)) continue;
+    R.personMap.set(p.id, p);
+    maxId = Math.max(maxId, p.id);
+  }
+  // 입주자 목록과 사람을 맞춘다
+  for (const fac of R.facMap.values()) fac.tenants = fac.tenants.filter(id => { const p = R.personMap.get(id); return p && p.home === fac.id; });
+  for (const p of R.personMap.values()) { const fac = R.facMap.get(p.home); if (fac.tenants.indexOf(p.id) < 0) fac.tenants.push(p.id); }
+  // 엘리베이터 목록 정리
+  const inElevator = new Set();
+  for (const e of R.elevators) {
+    const c = e.car;
+    c.riders = c.riders.filter(id => { const p = R.personMap.get(id); return p && p.state === 'riding'; });
+    c.riders.forEach(id => inElevator.add(id));
+    for (const k of Object.keys(c.waiting)) {
+      const q = (Array.isArray(c.waiting[k]) ? c.waiting[k] : []).filter(id => { const p = R.personMap.get(id); return p && p.state === 'waiting'; });
+      q.forEach(id => inElevator.add(id));
+      if (q.length) c.waiting[k] = q; else delete c.waiting[k];
+    }
+  }
+  const lost = [];
+  for (const p of R.personMap.values()) {
+    if (typeof p.nextAt !== 'number' || !isFinite(p.nextAt)) p.nextAt = G.time + 1;
+    if (p.state === 'inside') { R.facMap.get(p.home).inside++; R.heap.push(p.nextAt, p.id); }
+    else if (p.state === 'away') R.heap.push(p.nextAt, p.id);
+    else if (p.state === 'walking') R.active.add(p);
+    else if (p.state === 'waiting' || p.state === 'riding') { if (!inElevator.has(p.id)) lost.push(p); }
+    else lost.push(p);
+  }
+  for (const p of lost) { p.state = 'walking'; sendOutside(p); }
+  G.nextId = Math.max(G.nextId, maxId + 1);
+  if (data.cam && typeof data.cam.zoom === 'number') { cam.x = data.cam.x; cam.y = data.cam.y; cam.zoom = data.cam.zoom; clampCam(); }
+  else resetCamera();
+  UI.preview = null; closeSheet(); updateBuildBar();
+  uiCache.date = null;
+}
+function newGame() {
+  resetRuntime();
+  G = freshGameState();
+  resetCamera();
+  UI.preview = null; closeSheet(); updateBuildBar();
+  uiCache.date = null;
+  saveGame();
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden') saveGame();
+  else lastFrameTs = 0; // 돌아왔을 때 지난 시간을 계산하지 않는다
+});
+window.addEventListener('pagehide', function () { saveGame(); });
+
+/* =====================================================================
+ * 개발자 메뉴 — 제목을 빠르게 5번 탭
+ * ===================================================================== */
+$('title').addEventListener('click', function () {
+  const now = performance.now();
+  UI.devTaps = UI.devTaps.filter(t => now - t < CONFIG.DEV_TAP_WINDOW_MS);
+  UI.devTaps.push(now);
+  if (UI.devTaps.length >= CONFIG.DEV_TAP_COUNT) { UI.devTaps = []; openDevMenu(); }
+});
+function openDevMenu() {
+  openModal('개발자 메뉴', '<p>시험용 기능입니다.</p>', [
+    { label: '자금 +1억', onClick: () => { G.money += 10000; updateUI(); toast('자금 +1억'); } },
+    { label: UI.speed === CONFIG.DEV_SPEED ? '16배속 끄기 (1배)' : '16배속', onClick: () => {
+      UI.speed = UI.speed === CONFIG.DEV_SPEED ? 1 : CONFIG.DEV_SPEED; updateUI(); closeModal();
+    } },
+    { label: '다음 날로 넘기기', onClick: () => { devSkipDay(); closeModal(); } },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+function devSkipDay() {
+  const target = (dayIndex(G.time) + 1) * 1440 + CONFIG.SIM_STEP_MIN;
+  let guard = 0;
+  while (G.time < target && guard++ < 100000) tick(CONFIG.SIM_STEP_MIN);
+  updateUI();
+}
+
+/* =====================================================================
+ * 게임 루프 — 게임 시간을 고정 간격으로 나눠 진행, 프레임당 상한
+ * ===================================================================== */
+let lastFrameTs = 0, simAcc = 0, lastUiTs = 0;
+function frame(ts) {
+  if (gameHalted) return;
+  try {
+    if (!lastFrameTs) lastFrameTs = ts;
+    let dt = (ts - lastFrameTs) / 1000; lastFrameTs = ts;
+    if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
+    if (UI.speed > 0 && !document.hidden) {
+      simAcc += dt * UI.speed * (60 / CONFIG.REAL_SEC_PER_GAME_HOUR);
+      let steps = 0;
+      while (simAcc >= CONFIG.SIM_STEP_MIN && steps < CONFIG.MAX_STEPS_PER_FRAME) {
+        tick(CONFIG.SIM_STEP_MIN); simAcc -= CONFIG.SIM_STEP_MIN; steps++;
+      }
+      if (steps >= CONFIG.MAX_STEPS_PER_FRAME) simAcc = 0; // 느린 기기: 따라잡기를 포기하고 진행
+    }
+    resizeIfNeeded();
+    render(ts);
+    if (ts - lastUiTs > 200) { lastUiTs = ts; updateUI(); }
+  } catch (err) {
+    gameHalted = true;
+    showError('게임 루프 오류(루프를 멈췄습니다): ' + (err && err.message ? err.message : err), err && err.stack ? err.stack : '');
+    return;
+  }
+  requestAnimationFrame(frame);
+}
+
+function boot() {
+  resizeIfNeeded();
+  buildToolbar();
+  let loaded = false;
+  try {
+    const raw = localStorage.getItem(CONFIG.SAVE_KEY);
+    if (raw) { loadFromData(JSON.parse(raw)); loaded = true; }
+  } catch (err) {
+    showError('저장을 불러오지 못해 새 게임으로 시작합니다: ' + (err && err.message ? err.message : err), err && err.stack ? err.stack : '');
+  }
+  if (!loaded) newGame();
+  updateUI();
+  requestAnimationFrame(frame);
+}
+boot();
+</script>
+</body>
+</html>
