@@ -171,6 +171,26 @@
   details.more .sec{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
   details.more .sec-t{font-size:13px;color:var(--sub);font-weight:800;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center}
 
+  /* 은퇴 마스터플랜 */
+  .yr{display:grid;grid-template-columns:72px 1fr auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+  .yr[data-act]{cursor:pointer}
+  .yr .y b{display:block;font-weight:800;font-size:15px}
+  .yr .y span{font-size:12px;color:var(--sub);font-weight:600}
+  .yr .s{font-weight:700;font-size:13px;line-height:1.45;min-width:0}
+  .yr .s em{display:block;font-style:normal;font-size:12px;color:var(--sub);font-weight:600}
+  .yr .b{font-weight:800;text-align:right;font-size:15px;white-space:nowrap}
+  .yr.now{background:var(--brand-soft);margin:0 -10px;padding:11px 10px;border-radius:12px;border-top-color:transparent}
+  .yr.now + .yr{border-top-color:transparent}
+  .yr.goal{background:var(--good-soft);margin:6px -10px 0;padding:12px 10px;border-radius:12px;border-top:none}
+  .phase{background:var(--soft);border-radius:14px;padding:14px 14px 6px;margin-top:10px}
+  .phase .ph-h{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:15px}
+  .phase .ph-n{display:inline-block;background:var(--text);color:#fff;border-radius:6px;font-size:12px;padding:2px 7px;margin-right:7px}
+  .phase .ph-t{font-size:13px;color:var(--brand);font-weight:700;margin:6px 0 2px}
+  .phase .asset{border-top-color:#e8ebef;font-size:13px;padding:8px 0}
+  .seg{display:flex;background:var(--soft);border-radius:11px;padding:3px;gap:3px}
+  .seg button{flex:1;border:none;background:transparent;padding:9px;border-radius:9px;font-weight:700;font-size:14px;color:var(--sub);cursor:pointer}
+  .seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
   /* 그래프 자세히 보기 */
   [data-act="chart"]{cursor:pointer;transition:opacity .15s}
   [data-act="chart"]:active{opacity:.7}
@@ -661,34 +681,40 @@ function renderFamily(){
 }
 
 /* ---------- 은퇴계획 ---------- */
-const RETIRE_DEFAULT = {age:40, retireAge:60, lifeAge:90, expense:3000000, pension:1000000, pensionAge:65,
-  yearly:12000000, ret1:5, ret2:3, inflation:2.5, exclude:['부동산'], set:false};
-function retireCfg(){
-  if(!state.retire) state.retire = JSON.parse(JSON.stringify(RETIRE_DEFAULT));
-  if(!Array.isArray(state.retire.exclude)) state.retire.exclude = [];
-  if(state.retire.yearly==null){                                  // 예전 월 적립액 → 연 적립액으로 변환
-    state.retire.yearly = state.retire.monthly!=null ? state.retire.monthly*12 : RETIRE_DEFAULT.yearly;
-    delete state.retire.monthly;
-  }
-  if(!Array.isArray(state.retire.steps)) state.retire.steps = []; // 나이별 적립액 변경 [{age, amount}]
-  return state.retire;
+/* 남편 50세 은퇴 마스터플랜 (연 6% · 2026년 말 2.2억 시작) */
+const PLAN_DEFAULT = {
+  startYear:2026, startAge:39, startAsset:220000000, ret:6, house:'봉담 아파트',
+  years:[
+    {year:2027, save:35000000}, {year:2028, save:52000000}, {year:2029, save:55000000},
+    {year:2030, save:0},
+    {year:2031, save:85000000}, {year:2032, save:88000000}, {year:2033, save:91000000},
+    {year:2034, save:94000000}, {year:2035, save:97000000},
+    {year:2036, save:85000000, note:'육아기 단축근무 (하루 2시간 단축)'},
+    {year:2037, save:0, note:'육아휴직 1년 (급여 연 2,310만 원)'},
+  ],
+  loan:{amount:200000000, rate:4.5, year:2030, mode:'repay', keepBelow:4.0, repayAbove:4.5},
+  retire:{expense:4200000, severance:0, ret:6, inflation:0, rentAge:60, rent:1000000, pensionAge:65, pension:3000000, lifeAge:90},
+  exclude:['부동산','퇴직연금'],
+};
+function planCfg(){
+  if(!state.plan) state.plan = JSON.parse(JSON.stringify(PLAN_DEFAULT));
+  const p = state.plan;
+  if(!Array.isArray(p.years)) p.years = [];
+  if(!Array.isArray(p.exclude)) p.exclude = [];
+  p.loan = Object.assign({}, PLAN_DEFAULT.loan, p.loan);
+  p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
+  return p;
 }
-/* a세 한 해 동안 적립하는 금액 */
-function contribAt(c, a){
-  let v = c.yearly;
-  c.steps.slice().sort((x,y)=>x.age-y.age).forEach(s=>{ if(a>=s.age) v = s.amount; });
-  return v;
+/* 억 단위 짧게: 10.2억, 3,500만 */
+function eok(n){
+  n = Math.round(n||0); const a = Math.abs(n), s = n<0?'-':'';
+  if(a>=1e8) return s + (Math.round(a/1e7)/10).toLocaleString('ko-KR') + '억';
+  if(a>=1e4) return s + Math.round(a/1e4).toLocaleString('ko-KR') + '만';
+  return s + a.toLocaleString('ko-KR');
 }
-/* 은퇴 전까지 적립 구간 (같은 금액끼리 묶음) */
-function contribSegs(c){
-  const segs = [];
-  for(let a=c.age; a<c.retireAge; a++){
-    const v = contribAt(c, a), last = segs[segs.length-1];
-    if(last && last.amount===v) last.to = a;
-    else segs.push({from:a, to:a, amount:v});
-  }
-  return segs;
-}
+function lastYear(p){ return p.years.reduce((m,y)=>Math.max(m,y.year), p.startYear); }
+function ageEnd(p, Y){ return p.startAge + (Y - p.startYear); }   // 그 해 말 나이
+function yearOf(p, Y){ return p.years.find(y=>y.year===Y) || {year:Y, save:0, out:0, note:''}; }
 /* 가족 전체 자산을 항목별로 (주식 + 기타 자산 이름별) */
 function familyParts(){
   const parts = [{name:'주식', amount:state.members.reduce((a,m)=>a+total(m),0), color:STOCK_COLOR}];
@@ -701,38 +727,48 @@ function familyParts(){
   }));
   return parts;
 }
-function calcRetire(c, assets){
-  const n = Math.max(0, c.retireAge - c.age);
-  const rAge = c.age + n;                                         // 이미 은퇴했으면 지금 나이부터
-  const L = Math.max(0, c.lifeAge - rAge);
-  const g1 = c.ret1/100, g2 = c.ret2/100, inf = c.inflation/100;
-  const factor = g1>0 ? (Math.pow(1+g1, n)-1)/g1 : n;            // 매년 적립 1원의 은퇴 시점 가치 (추가 적립 계산용)
-  let fc = 0;                                                     // 나이별 적립액의 은퇴 시점 가치
-  for(let t=0;t<n;t++) fc = fc*(1+g1) + contribAt(c, c.age+t);
-  const fv = assets*Math.pow(1+g1, n) + fc;
-  const netAt = (yrFromNow, ageK) => {
-    const p = Math.pow(1+inf, yrFromNow);
-    return Math.max(0, c.expense*12*p - (ageK>=c.pensionAge ? c.pension*12*p : 0));
-  };
-  let need = 0;
-  for(let k=0;k<L;k++) need += netAt(n+k, rAge+k) / Math.pow(1+g2, k);
-  const gap = need - fv;
-  const extra = gap>0 && factor>0 ? gap/factor : 0;
-  const deflate = Math.pow(1+inf, n);
-
-  // 나이별 자산 흐름
-  let bal = assets, deplete = null;
-  const pts = [{age:c.age, bal}];
-  const start = Math.min(c.age, c.retireAge);
-  for(let a=c.age; a<c.lifeAge; a++){
-    if(a < c.retireAge) bal = bal*(1+g1) + contribAt(c, a);
-    else {
-      bal = (bal - netAt(a - c.age, a))*(1+g2);
-      if(bal<=0){ if(deplete===null) deplete = a; bal = 0; }
-    }
-    pts.push({age:a+1, bal});
+/* 은퇴 전 적립: 매년 (작년 자산 × (1+수익률)) + 저축 − 지출 − 주담대 상환(또는 이자) */
+function accum(p, keep){
+  const g = p.ret/100, L = p.loan;
+  let bal = p.startAsset;
+  const rows = [];
+  for(let Y=p.startYear+1; Y<=lastYear(p); Y++){
+    const y = yearOf(p, Y);
+    const repay = !keep && Y===L.year ? L.amount : 0;
+    const interest = keep && Y>=L.year ? L.amount*L.rate/100 : 0;
+    bal = bal*(1+g) + (y.save||0) - (y.out||0) - repay - interest;
+    rows.push({year:Y, age:ageEnd(p,Y), save:y.save||0, out:y.out||0, note:y.note||'', repay, interest, bal});
   }
-  return {n, L, fv, need, gap, extra, deflate, pts, deplete, start};
+  return {rows, end:bal};
+}
+/* 은퇴 후: 매년 초 (생활비 − 월세 − 연금 [+ 대출 이자]) 만큼 꺼내 쓰고 나머지는 굴림 */
+function drawdown(p, startBal, keep){
+  const R = p.retire, g = R.ret/100, inf = R.inflation/100;
+  const RY = lastYear(p) + 1, retireAge = ageEnd(p, RY-1);
+  const interestM = keep ? p.loan.amount*p.loan.rate/100/12 : 0;
+  let bal = startBal + (R.severance||0), deplete = null;
+  const rows = [];
+  for(let a=retireAge, Y=RY; a<R.lifeAge; a++, Y++){
+    const k = Math.pow(1+inf, Y - p.startYear);
+    const rentOn = a>=R.rentAge, penOn = a>=R.pensionAge;
+    const income = ((rentOn?R.rent:0) + (penOn?R.pension:0))*k;
+    const expense = R.expense*k;
+    const needM = Math.max(0, expense - income) + interestM;
+    const start = bal;
+    bal -= needM*12;
+    if(bal<0){ if(deplete===null) deplete = a; bal = 0; } else bal *= (1+g);
+    rows.push({year:Y, age:a, rentOn, penOn, income, expense, needM, start, bal});
+  }
+  return {rows, deplete, retireAge, RY, end:bal, total:startBal + (R.severance||0)};
+}
+/* 대출 유지 vs 상환 순자산이 같아지는 금리 */
+function breakeven(p){
+  const diff = r => { const q = {...p, loan:{...p.loan, rate:r}}; return accum(q,true).end - q.loan.amount - accum(q,false).end; };
+  if(diff(0)<=0) return null;
+  let lo = 0, hi = 30;
+  if(diff(hi)>0) return hi;
+  for(let i=0;i<40;i++){ const m = (lo+hi)/2; if(diff(m)>0) lo = m; else hi = m; }
+  return Math.round(lo*10)/10;
 }
 function flowChart(pts, c, deplete){
   const W=600, H=210, pl=8, pr=8, pt=26, pb=26;
@@ -754,77 +790,155 @@ function flowChart(pts, c, deplete){
     ${c.retireAge>a0 && c.retireAge<a1 ? `<line x1="${rx}" x2="${rx}" y1="${pt-8}" y2="${y(0)}" stroke="#f08c00" stroke-width="2" stroke-dasharray="5 4"/>
       <text x="${rx}" y="${pt-12}" text-anchor="middle" font-size="12" font-weight="800" fill="#f08c00">은퇴 ${c.retireAge}세</text>` : ''}
     ${peak.bal>0 ? `<circle cx="${x(peak.age)}" cy="${y(peak.bal)}" r="5" fill="#4f6bed"/>
-      <text x="${Math.min(W-60, Math.max(60, x(peak.age)))}" y="${Math.max(14, y(peak.bal)-10)}" text-anchor="middle" font-size="12" font-weight="800" fill="#191f28">${shortWon(peak.bal)}원</text>` : ''}
+      <text x="${Math.min(W-60, Math.max(60, x(peak.age)))}" y="${Math.max(14, y(peak.bal)-10)}" text-anchor="middle" font-size="12" font-weight="800" fill="#191f28">${eok(peak.bal)}원</text>` : ''}
     ${deplete!==null ? `<circle cx="${x(deplete)}" cy="${y(0)}" r="6" fill="#e03131"/>` : ''}
     ${lbl(x(a0), a0+'세', 'start')}
     ${deplete!==null ? lbl(x(deplete), deplete+'세 소진', x(deplete)>W-70?'end':'middle') : ''}
     ${lbl(x(a1), a1+'세', 'end')}
   </svg>`;
 }
-let rtOpen = false;   // '계산 기준' 펼침 상태 (다시 그려도 유지)
 function renderRetire(){
-  const c = retireCfg();
-  const parts = familyParts();
-  const inc = p => !c.exclude.includes(p.name);
-  const assets = parts.filter(inc).reduce((a,p)=>a+p.amount,0);
-  const r = calcRetire(c, assets);
-  const rateRaw = r.need>0 ? r.fv/r.need*100 : (r.L>0?100:0);
-  const pv = v => shortWon(v/r.deflate)+'원';
-
-  let html = '';
-  if(!c.set) html += `<div class="warn" style="margin:0 0 12px">지금은 예시 값이에요. ‘가정 설정’에서 우리집에 맞게 바꿔주세요.</div>`;
-
-  /* 결론 한 줄 */
-  let msg;
-  if(r.L<=0) msg = `<div class="msg mid">기대 수명을 은퇴 나이보다 크게 설정해주세요.</div>`;
-  else if(r.gap<=0) msg = `<div class="msg good">지금 계획대로면 충분해요 🎉</div>`;
-  else if(r.n>0) msg = `<div class="msg mid">매년 <b>${shortWon(r.extra)}원</b> (월 약 ${shortWon(r.extra/12)}원) 더 모으면 충분해요</div>`;
-  else msg = `<div class="msg bad">${pv(r.gap)} 부족해요. 생활비를 줄여 보세요.</div>`;
-
-  /* 금액은 모두 '지금 돈 가치'로 보여줌 */
-  html += `<div class="card">
-    <div class="card-h"><h2>은퇴 준비율</h2><button class="btn soft sm" data-act="editRetire">가정 설정</button></div>
-    <div class="rt-sub">${r.n>0?`${r.n}년 뒤 ${c.retireAge}세 은퇴`:'은퇴 중'} · ${c.lifeAge}세까지 ${r.L}년</div>
-    <div class="rt-pct ${rateCls(rateRaw)}">${pct(rateRaw)}</div>
-    <div class="bar"><i style="width:${Math.min(100,rateRaw)}%;background:${rateColor(rateRaw)}"></i></div>
-    <div class="vs">
-      <div><div class="l">모일 돈</div><div class="v">${pv(r.fv)}</div></div>
-      <div><div class="l">필요한 돈</div><div class="v">${pv(r.need)}</div></div>
-    </div>
-    ${msg}
-    <div class="hint" style="margin-top:8px">금액은 모두 지금 돈 가치 기준이에요</div>
-  </div>`;
-
-  html += `<div class="card flow">
-    <div class="card-h"><h2>나이별 자산</h2></div>
-    ${flowChart(r.pts.map(p=>({age:p.age, bal:p.bal/Math.pow(1+c.inflation/100, p.age-c.age)})), c, r.deplete)}
-    ${r.deplete!==null && r.L>0 ? `<div class="msg bad"><b>${r.deplete}세</b>에 자산이 바닥나요</div>` : ''}
-  </div>`;
-
-  /* 계산 기준은 접어둠 */
+  const p = planCfg(), R = p.retire, L = p.loan;
+  const keep = L.mode==='keep';
+  const accR = accum(p,false), accK = accum(p,true), acc = keep ? accK : accR;
+  const dd = drawdown(p, acc.end, keep);
+  const ok = dd.deplete===null;
+  const W = v => eok(v)+'원';
   const arow = (l, v) => `<div class="asset"><span class="nm">${l}</span><span class="amt"><b>${v}</b></span></div>`;
-  html += `<details class="card more" ${rtOpen?'open':''} ontoggle="rtOpen=this.open">
-    <summary>계산 기준</summary>
-    <div class="sec">
-      <div class="sec-t"><span>넣은 자산 · ${shortWon(assets)}원</span></div>
-      <div class="chips" style="margin-top:6px">${parts.map(p=>`<button class="chip ${inc(p)?'':'off'}" data-act="rtToggle" data-name="${esc(p.name)}"><i class="dot" style="background:${inc(p)?p.color:'#c5cad1'}"></i>${esc(p.name)} ${shortWon(p.amount)}원</button>`).join('')}</div>
-      <div class="hint" style="margin-top:8px">눌러서 빼거나 넣을 수 있어요 (사는 집은 빼두는 게 좋아요)</div>
+  let html = '';
+
+  /* 1. 요약 */
+  html += `<div class="card">
+    <div class="card-h"><h2>🐿️ ${dd.retireAge}세 은퇴 마스터플랜</h2><button class="btn soft sm" data-act="planBase">기본 설정</button></div>
+    <div class="rt-sub">연 수익률 ${p.ret}% · ${p.startYear}년 말 ${W(p.startAsset)} 시작 · ${dd.RY}년 초 은퇴</div>
+    <div class="muted">${dd.RY-1}년 말 (${dd.retireAge}세) 금융자산</div>
+    <div class="rt-pct c-brand">${eok(acc.end)}<span style="font-size:20px">원</span></div>
+    <div class="hint">${keep?`대출 ${W(L.amount)} 남음 · 순자산 ${W(acc.end-L.amount)} · `:'대출 0원 · '}퇴직금 ${R.severance?W(R.severance)+' 은퇴 때 더함':'별도'} · ${esc(p.house)} 별도</div>
+    <div class="vs">
+      <div><div class="l">${R.lifeAge}세 예상 금융자산</div><div class="v ${ok?'c-good':'c-over'}">${ok?W(dd.end):'0원'}</div></div>
+      <div><div class="l">자산이 바닥나는 나이</div><div class="v ${ok?'c-good':'c-over'}">${ok?'없음 ✓':dd.deplete+'세'}</div></div>
     </div>
-    <div class="sec">
-      <div class="sec-t"><span>가정</span><button class="btn soft sm" data-act="editRetire">수정</button></div>
-      ${arow('나이', `지금 ${c.age}세 → 은퇴 ${c.retireAge}세 → ${c.lifeAge}세`)}
-      ${arow('월 생활비', won(c.expense))}
-      ${arow('연금 월액', `${won(c.pension)} · ${c.pensionAge}세부터`)}
-      ${arow('수익률 <em>은퇴 전/후</em>', `${c.ret1}% / ${c.ret2}%`)}
-      ${arow('물가상승률', `${c.inflation}%`)}
+    ${ok?`<div class="msg good">계획대로면 ${R.lifeAge}세까지 금융자산이 남아요 🎉</div>`
+        :`<div class="msg bad"><b>${dd.deplete}세</b>에 금융자산이 바닥나요. 생활비나 은퇴 시기를 조정해 보세요.</div>`}
+  </div>`;
+
+  /* 2. 지금 진행 상황 (가족 자산 vs 올해 말 목표) */
+  const parts = familyParts();
+  const inc = x => !p.exclude.includes(x.name);
+  const cur = parts.filter(inc).reduce((a,x)=>a+x.amount,0);
+  const nowY = new Date().getFullYear();
+  const target = nowY<=p.startYear ? {year:p.startYear, bal:p.startAsset} : acc.rows.find(r=>r.year===nowY);
+  const rate = target && target.bal>0 ? cur/target.bal*100 : 0;
+  html += `<div class="card">
+    <div class="card-h"><h2>지금 진행 상황</h2></div>
+    ${target ? `<div class="row" style="align-items:flex-end">
+      <div><div class="muted">지금 금융자산</div><div class="big">${money(cur)}</div></div>
+      <div style="text-align:right"><div class="muted">${target.year}년 말 목표 ${W(target.bal)}</div><div class="money big ${rateCls(rate)}">${pct(rate)}</div></div>
     </div>
-    <div class="sec">
-      <div class="sec-t"><span>매년 적립</span><button class="btn soft sm" data-act="editSteps">나이별로 바꾸기</button></div>
-      ${r.n>0 ? contribSegs(c).map(s=>arow(
-        `${s.from===c.age?'지금':s.from+'세'} ~ ${s.to}세 <em>${s.to-s.from+1}년</em>`, `매년 ${won(s.amount)}`)).join('')
-        : `<div class="hint">이미 은퇴 나이라 적립은 계산하지 않아요</div>`}
+    <div class="bar"><i style="width:${Math.min(100,rate)}%;background:${rateColor(rate)}"></i></div>
+    <div class="row muted"><span>${cur>=target.bal?'<b class="c-good">올해 목표 달성 🎉</b>':`목표까지 <b class="c-mid">${W(target.bal-cur)}</b> 남음`}</span></div>`
+    : `<div class="muted">지금 금융자산</div><div class="big">${money(cur)}</div><div class="hint">계획 기간(${p.startYear}~${lastYear(p)}년)이 아니라 비교할 목표가 없어요</div>`}
+    <div class="chips">${parts.map(x=>`<button class="chip ${inc(x)?'':'off'}" data-act="planToggle" data-name="${esc(x.name)}"><i class="dot" style="background:${inc(x)?x.color:'#c5cad1'}"></i>${esc(x.name)} ${shortWon(x.amount)}원</button>`).join('')}</div>
+    <div class="hint" style="margin-top:8px">가족 탭의 자산으로 계산해요 · 눌러서 빼거나 넣을 수 있어요 (집·퇴직연금은 빼두는 게 계획과 맞아요)</div>
+  </div>`;
+
+  /* 3. 나이별 자산 그래프 */
+  const pts = [{age:p.startAge, bal:p.startAsset}, ...acc.rows.map(r=>({age:r.age, bal:r.bal})), ...dd.rows.map(r=>({age:r.age+1, bal:r.bal}))];
+  html += `<div class="card flow">
+    <div class="card-h"><h2>나이별 금융자산</h2></div>
+    ${flowChart(pts, {retireAge:dd.retireAge}, dd.deplete)}
+    <div class="hint" style="margin-top:6px">${R.inflation>0?`물가 ${R.inflation}% 반영한 미래 금액`:'물가 상승은 넣지 않은 금액'} · 은퇴 후 수익률 ${R.ret}%</div>
+  </div>`;
+
+  /* 4. 연도별 저축 및 자산 누적 */
+  const rowHtml = r => {
+    const ln = [];
+    if(r.save) ln.push(`<span class="c-good">+${eok(r.save)} 저축</span>`);
+    if(r.out) ln.push(`<span class="c-over">-${eok(r.out)} 지출</span>`);
+    if(r.repay) ln.push(`<span class="c-over">-${eok(r.repay)} 주담대 전액 상환</span>`);
+    if(r.interest) ln.push(`<span class="c-mid">이자 -${eok(r.interest)}</span>`);
+    if(!ln.length) ln.push(`<span class="c-sub">저축 0원</span>`);
+    return `<div class="yr ${r.year===nowY?'now':''}" data-act="planYear" data-id="${r.year}">
+      <div class="y"><b>${r.age}세</b><span>${r.year}${r.year===nowY?' · 올해':''}</span></div>
+      <div class="s">${ln.join(' · ')}${r.note?`<em>${esc(r.note)}</em>`:''}</div>
+      <div class="b">${W(r.bal)}</div>
+    </div>`;
+  };
+  html += `<div class="card">
+    <div class="card-h"><h2>연도별 저축·자산 누적</h2><button class="btn brand sm" data-act="planAddYear">+ 연도 추가</button></div>
+    <div class="muted" style="margin:-8px 0 6px">${keep?'대출 유지':`${L.year}년 주담대 ${eok(L.amount)} 상환`} 기준 · 줄을 누르면 고칠 수 있어요</div>
+    <div class="yr ${nowY===p.startYear?'now':''}" data-act="planBase">
+      <div class="y"><b>${p.startAge}세 말</b><span>${p.startYear}${nowY===p.startYear?' · 올해':''}</span></div>
+      <div class="s"><span class="c-brand">시작 자산</span></div>
+      <div class="b">${W(p.startAsset)}</div>
     </div>
-  </details>`;
+    ${acc.rows.map(rowHtml).join('')}
+    <div class="yr goal">
+      <div class="y"><b>만 ${dd.retireAge}세</b><span>${dd.RY} 초</span></div>
+      <div class="s">🎉 은퇴 시작<em>금융자산${R.severance?' + 퇴직금 '+eok(R.severance):' + 퇴직금'} · ${esc(p.house)} 별도</em></div>
+      <div class="b c-brand">${W(dd.total)}</div>
+    </div>
+  </div>`;
+
+  /* 5. 주담대 상환 vs 유지 */
+  const rN = accR.end, kN = accK.end - L.amount;
+  const be = breakeven(p);
+  let rule;
+  if(L.rate<=L.keepBelow) rule = `<div class="msg good">금리 ${L.rate}% → ${L.keepBelow}% 이하라 <b>투자 유지</b> 추천</div>`;
+  else if(L.rate>=L.repayAbove) rule = `<div class="msg mid">금리 ${L.rate}% → ${L.repayAbove}% 이상이라 <b>상환</b> 추천</div>`;
+  else rule = `<div class="msg mid">금리 ${L.rate}% → 애매한 구간이에요. 마음 편한 쪽을 고르세요.</div>`;
+  html += `<div class="card">
+    <div class="card-h"><h2>🏠 주담대 ${eok(L.amount)} 상환 vs 유지</h2><button class="btn soft sm" data-act="planLoan">대출 설정</button></div>
+    <div class="rt-sub">${L.year}년 · 대출 금리 ${L.rate}% · ${dd.retireAge}세 시점 비교</div>
+    <div class="seg">
+      <button data-act="planLoanMode" data-id="repay" class="${keep?'':'on'}">${L.year}년 상환</button>
+      <button data-act="planLoanMode" data-id="keep" class="${keep?'on':''}">대출 유지</button>
+    </div>
+    <div class="hint" style="margin-top:6px">고른 쪽으로 위 계획과 은퇴 후 현금흐름을 계산해요</div>
+    <div class="vs">
+      <div style="${keep?'':'box-shadow:inset 0 0 0 2px var(--brand)'}"><div class="l">상환 시 금융자산</div><div class="v">${W(accR.end)}</div>
+        <div class="hint">대출 0원<br>순자산 <b style="color:var(--text)">${W(rN)}</b></div></div>
+      <div style="${keep?'box-shadow:inset 0 0 0 2px var(--brand)':''}"><div class="l">유지 시 금융자산</div><div class="v">${W(accK.end)}</div>
+        <div class="hint">대출 ${W(L.amount)} · 이자 월 ${W(L.amount*L.rate/100/12)}<br>순자산 <b style="color:var(--text)">${W(kN)}</b></div></div>
+    </div>
+    <div class="hint" style="margin-top:8px">순자산 차이 <b style="color:var(--text)">${W(Math.abs(kN-rN))}</b> (${Math.abs(kN-rN)<5e6?'거의 같음':kN>rN?'유지 쪽이 많음':'상환 쪽이 많음'})</div>
+    ${rule}
+    <div class="hint" style="margin-top:8px">판단 기준: ${L.keepBelow}% 이하 투자 유지 · ${L.repayAbove}% 이상 상환.
+      ${be!==null?`숫자로만 보면 금리 약 ${be}%에서 두 쪽이 같아지지만, 수익률 ${p.ret}%는 보장되지 않아서 여유를 두고 정한 기준이에요.`:''}</div>
+  </div>`;
+
+  /* 6. 은퇴 후 단계별 현금흐름 */
+  const groups = [];
+  dd.rows.forEach(r=>{
+    const k = (r.rentOn?1:0) + (r.penOn?2:0), g = groups[groups.length-1];
+    if(g && g.k===k) { g.to = r.age; g.last = r; }
+    else groups.push({k, from:r.age, to:r.age, first:r, last:r});
+  });
+  const title = g => {
+    const inc = [g.k&2?'부부 국민연금':'', g.k&1?`${esc(p.house)} 월세`:''].filter(Boolean);
+    const draw = g.first.needM>0;
+    if(!inc.length) return '금융자산 인출 생활';
+    return inc.join(' + ') + (draw?' + 금융자산 인출':'');
+  };
+  html += `<div class="card">
+    <div class="card-h"><h2>은퇴 후 ${groups.length}단계 현금흐름</h2><button class="btn soft sm" data-act="planRetire">설정</button></div>
+    <div class="rt-sub">월 생활비 ${W(R.expense)} · ${R.lifeAge}세까지${R.inflation>0?` · 물가 ${R.inflation}%`:''}</div>
+    ${groups.map((g,i)=>{
+      const last = i===groups.length-1;
+      return `<div class="phase">
+        <div class="ph-h"><span><span class="ph-n">${i+1}단계</span>${last?`${g.from}세 이후`:`${g.from}~${g.to}세`}</span><span class="muted">${g.to-g.from+1}년</span></div>
+        <div class="ph-t">${title(g)}</div>
+        ${arow('월 생활비', W(g.first.expense))}
+        ${g.k&1?arow(`${esc(p.house)} 월세`, '+'+W((R.rent)*Math.pow(1+R.inflation/100, g.first.year-p.startYear))):''}
+        ${g.k&2?arow('부부 국민연금', '+'+W((R.pension)*Math.pow(1+R.inflation/100, g.first.year-p.startYear))):''}
+        ${keep?arow('대출 이자', '-'+W(L.amount*L.rate/100/12)):''}
+        ${arow('금융자산에서 월 인출', `<span class="${g.first.needM>0?'c-mid':'c-good'}">${g.first.needM>0?W(g.first.needM):'없음 ✓'}</span>`)}
+        ${arow('금융자산', `${W(g.first.start)} → ${W(g.last.bal)}`)}
+      </div>`;
+    }).join('')}
+    ${ok?'':`<div class="msg bad"><b>${dd.deplete}세</b>에 금융자산이 바닥나요</div>`}
+    <div class="hint" style="margin-top:10px">매년 초에 1년 치 부족분을 꺼내 쓰고, 남은 돈은 연 ${R.ret}%로 굴린다고 계산해요</div>
+  </div>`;
   return html;
 }
 
@@ -923,62 +1037,6 @@ function openAllocate(m, kind){
   setTimeout(()=>{ const i = modal.querySelector('input'); if(i) i.focus(); }, 50);
 }
 
-/* 나이별 매년 적립액 */
-function openSteps(){
-  const c = retireCfg();
-  const w = v => v ? Number(v).toLocaleString('ko-KR') : '';
-  let rows = [{age:c.age, amount:c.yearly, first:true},
-    ...c.steps.slice().sort((x,y)=>x.age-y.age).map(s=>({age:s.age, amount:s.amount}))];
-  const read = () => {                                            // 입력 중인 값 보존
-    modal.querySelectorAll('.step-row').forEach((el,i)=>{
-      const a = el.querySelector('[name^="a_"]'), m = el.querySelector('[name^="m_"]');
-      if(a) rows[i].age = a.value===''?'':num(a.value);
-      rows[i].amount = num(m.value);
-    });
-  };
-  const draw = () => {
-    modal.innerHTML = `<h3>나이별 매년 적립액</h3>
-      <div class="muted" style="margin-bottom:14px">적립액이 바뀌는 나이를 추가하세요. 그 나이부터 다음 변경 전까지(또는 은퇴 ${c.retireAge}세 전까지) 매년 그 금액을 모아요.</div>
-      ${rows.map((r,i)=>`<div class="step-row">
-        ${r.first ? `<span class="st-age">지금 (${c.age}세)부터</span>`
-          : `<input name="a_${i}" data-plain="1" inputmode="numeric" value="${r.age}" placeholder="나이"><span class="st-u">세부터</span>`}
-        <input name="m_${i}" data-money="1" inputmode="decimal" value="${w(r.amount)}" placeholder="0"><span class="st-u">원</span>
-        ${r.first ? `<span class="st-x"></span>` : `<button type="button" class="st-x" data-mact="delStep" data-i="${i}" aria-label="삭제">✕</button>`}
-      </div>`).join('')}
-      <button type="button" class="btn soft sm" data-mact="addStep" style="margin-top:4px">+ 바뀌는 나이 추가</button>
-      <div class="hint" style="margin-top:10px">예) 지금부터 2,400만원 → 50세부터 1,200만원 (아이 대학 등록금 등)</div>
-      <div class="actions">
-        <button type="button" class="btn soft" data-mact="cancel">취소</button>
-        <button type="submit" class="btn">저장</button>
-      </div>`;
-  };
-  modal._act = (a, el) => {
-    read();
-    if(a==='addStep'){
-      const last = rows[rows.length-1];
-      const age = Math.min(c.retireAge-1, (num(last.age)||c.age) + 5);
-      rows.push({age: age>c.age ? age : '', amount:last.amount});
-    }
-    if(a==='delStep') rows.splice(Number(el.dataset.i), 1);
-    draw();
-  };
-  onSubmit = () => {
-    read();
-    const steps = [];
-    for(const r of rows.slice(1)){
-      if(r.age===''){ alert('나이를 입력해주세요'); return false; }
-      if(r.age<=c.age || r.age>=c.retireAge){ alert(`나이는 ${c.age+1}~${c.retireAge-1}세 사이로 입력해주세요`); return false; }
-      if(steps.some(s=>s.age===r.age)){ alert(`${r.age}세가 두 번 들어가 있어요`); return false; }
-      steps.push({age:r.age, amount:r.amount});
-    }
-    c.yearly = rows[0].amount;
-    c.steps = steps.sort((x,y)=>x.age-y.age);
-  };
-  modal._extra = null; modal._allocAct = null;
-  draw();
-  modalBg.classList.add('show');
-}
-
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click', e=>{
   const t = e.target.closest('[data-act]');
@@ -1020,34 +1078,79 @@ document.addEventListener('click', e=>{
     } else m.pensionOn = true;
     save(); render();
   }
-  if(act==='rtToggle'){
-    const c = retireCfg(), nm = t.dataset.name;
-    c.exclude = c.exclude.includes(nm) ? c.exclude.filter(x=>x!==nm) : [...c.exclude, nm];
+  /* ----- 은퇴 마스터플랜 ----- */
+  const w = v => Math.round(v||0).toLocaleString('ko-KR');
+  if(act==='planToggle'){
+    const p = planCfg(), nm = t.dataset.name;
+    p.exclude = p.exclude.includes(nm) ? p.exclude.filter(x=>x!==nm) : [...p.exclude, nm];
     save(); render();
   }
-  if(act==='editRetire'){
-    const c = retireCfg();
-    const w = v => (v||0).toLocaleString('ko-KR');
-    openModal('은퇴계획 가정', [
-      {name:'age', label:'현재 나이 (세)', plain:true, value:c.age, required:true},
-      {name:'retireAge', label:'은퇴 나이 (세)', plain:true, value:c.retireAge, required:true},
-      {name:'lifeAge', label:'기대 수명 (세)', plain:true, value:c.lifeAge, required:true, hint:'넉넉하게 90~100세로 잡는 걸 권해요'},
-      {name:'expense', label:'은퇴 후 월 생활비 (원)', numeric:true, value:w(c.expense), hint:'지금 물가 기준으로 적으면 물가상승은 자동 반영돼요'},
-      {name:'pension', label:'예상 연금 월액 (원)', numeric:true, value:w(c.pension), hint:'국민연금·개인연금 등 매달 받을 금액 합계 (지금 물가 기준)'},
-      {name:'pensionAge', label:'연금 받기 시작하는 나이 (세)', plain:true, value:c.pensionAge},
-      {name:'yearly', label:'지금 매년 적립액 (원)', numeric:true, value:w(c.yearly), hint:c.steps.length?`1년 동안 모으는 금액 합계 · 나이별 변경 ${c.steps.length}건은 ‘계산 기준 › 매년 적립’에서 바꿔요`:'1년 동안 모으는 금액 합계 · 나이마다 다르면 ‘계산 기준 › 매년 적립’에서 바꿀 수 있어요'},
-      {name:'ret1', label:'은퇴 전 연 수익률 (%)', plain:true, value:c.ret1},
-      {name:'ret2', label:'은퇴 후 연 수익률 (%)', plain:true, value:c.ret2, hint:'은퇴 후엔 안전하게 굴리니 낮게 잡아요'},
-      {name:'inflation', label:'물가상승률 (%)', plain:true, value:c.inflation},
+  if(act==='planBase'){
+    const p = planCfg();
+    openModal('기본 설정', [
+      {name:'startYear', label:'시작 연도', plain:true, value:p.startYear, required:true, hint:'이 해 말의 자산에서 시작해요'},
+      {name:'startAge', label:'시작 연도 말 나이 (세)', plain:true, value:p.startAge, required:true},
+      {name:'startAsset', label:'시작 금융자산 (원)', numeric:true, value:w(p.startAsset)},
+      {name:'ret', label:'은퇴 전 연 투자수익률 (%)', plain:true, value:p.ret, hint:'S&P 500·나스닥 100 중심 적립 기준'},
+      {name:'house', label:'집 이름', value:p.house, hint:'월세 전환할 집 (금융자산과 별도)'},
     ], d=>{
-      const v = {age:num(d.age), retireAge:num(d.retireAge), lifeAge:num(d.lifeAge)};
-      if(v.lifeAge<=v.retireAge){ alert('기대 수명은 은퇴 나이보다 커야 해요'); return false; }
-      if(v.lifeAge-Math.min(v.age,v.retireAge)>120){ alert('나이를 다시 확인해주세요'); return false; }
-      Object.assign(c, v, {expense:num(d.expense), pension:num(d.pension), pensionAge:num(d.pensionAge)||v.retireAge,
-        yearly:num(d.yearly), ret1:num(d.ret1), ret2:num(d.ret2), inflation:num(d.inflation), set:true});
+      const sy = num(d.startYear);
+      if(sy<1990 || sy>2100){ alert('연도를 확인해주세요'); return false; }
+      Object.assign(p, {startYear:sy, startAge:num(d.startAge), startAsset:num(d.startAsset), ret:num(d.ret), house:d.house.trim()||'집'});
     });
   }
-  if(act==='editSteps'){ openSteps(); }
+  if(act==='planYear'){
+    const p = planCfg(), Y = Number(id);
+    const y = yearOf(p, Y), isLast = Y===lastYear(p);
+    openModal(`${Y}년 · ${ageEnd(p,Y)}세`, [
+      {name:'save', label:'그 해 저축 (원)', numeric:true, value:w(y.save)},
+      {name:'out', label:'큰 지출 (원)', numeric:true, value:w(y.out), hint:Y===p.loan.year?'주담대 상환은 ‘상환 vs 유지’에서 따로 계산돼요':'예: 차 구입, 이사 비용'},
+      {name:'note', label:'메모', value:y.note||'', ph:'예: 육아휴직 1년'},
+    ], d=>{
+      const v = {year:Y, save:num(d.save), out:num(d.out), note:d.note.trim()};
+      const i = p.years.findIndex(x=>x.year===Y);
+      if(i>=0) p.years[i] = v; else p.years.push(v);
+    }, isLast && p.years.length>1 ? {label:'이 해 삭제', fn:()=>{
+      if(!confirm(`${Y}년을 지울까요? 은퇴가 1년 당겨져요.`)) return false;
+      p.years = p.years.filter(x=>x.year!==Y);
+    }} : null);
+  }
+  if(act==='planAddYear'){
+    const p = planCfg(), Y = lastYear(p)+1, prev = yearOf(p, Y-1);
+    if(!confirm(`${Y}년(${ageEnd(p,Y)}세)을 추가할까요? 은퇴가 1년 늦춰져요.`)) return;
+    p.years.push({year:Y, save:prev.save||0, out:0, note:''});
+    save(); render();
+  }
+  if(act==='planLoanMode'){ planCfg().loan.mode = id==='keep' ? 'keep' : 'repay'; save(); render(); }
+  if(act==='planLoan'){
+    const L = planCfg().loan;
+    openModal('주담대 설정', [
+      {name:'amount', label:'대출 금액 (원)', numeric:true, value:w(L.amount)},
+      {name:'year', label:'상환할 연도', plain:true, value:L.year},
+      {name:'rate', label:'대출 금리 (%)', plain:true, value:L.rate, hint:'그 해 실제 금리로 바꿔 보세요'},
+      {name:'keepBelow', label:'이 금리 이하면 투자 유지 (%)', plain:true, value:L.keepBelow},
+      {name:'repayAbove', label:'이 금리 이상이면 상환 (%)', plain:true, value:L.repayAbove},
+    ], d=>{ Object.assign(L, {amount:num(d.amount), year:num(d.year), rate:num(d.rate), keepBelow:num(d.keepBelow), repayAbove:num(d.repayAbove)}); });
+  }
+  if(act==='planRetire'){
+    const p = planCfg(), R = p.retire;
+    openModal('은퇴 후 설정', [
+      {name:'expense', label:'은퇴 후 월 생활비 (원)', numeric:true, value:w(R.expense), hint:'계획: 월 400만~420만 원'},
+      {name:'severance', label:'퇴직금 (원)', numeric:true, value:w(R.severance), hint:'은퇴할 때 금융자산에 더해요 · 0이면 별도로 둠'},
+      {name:'rentAge', label:'월세 받기 시작 나이 (세)', plain:true, value:R.rentAge},
+      {name:'rent', label:`${p.house} 월세 (원)`, numeric:true, value:w(R.rent)},
+      {name:'pensionAge', label:'국민연금 받기 시작 나이 (세)', plain:true, value:R.pensionAge},
+      {name:'pension', label:'부부 국민연금 월액 (원)', numeric:true, value:w(R.pension)},
+      {name:'ret', label:'은퇴 후 연 수익률 (%)', plain:true, value:R.ret, hint:'은퇴 후 더 안전하게 굴리면 낮춰 보세요'},
+      {name:'inflation', label:'물가상승률 (%)', plain:true, value:R.inflation, hint:'0이면 지금 금액 그대로 계산해요'},
+      {name:'lifeAge', label:'기대 수명 (세)', plain:true, value:R.lifeAge},
+    ], d=>{
+      const life = num(d.lifeAge);
+      if(life <= ageEnd(p, lastYear(p))){ alert('기대 수명은 은퇴 나이보다 커야 해요'); return false; }
+      Object.assign(R, {expense:num(d.expense), severance:num(d.severance), rentAge:num(d.rentAge), rent:num(d.rent),
+        pensionAge:num(d.pensionAge), pension:num(d.pension), ret:num(d.ret), inflation:num(d.inflation), lifeAge:life});
+    });
+  }
   if(act==='addStock'){
     const list = holdings(m, kind);
     const left = Math.max(0, 100 - sumT(list));
