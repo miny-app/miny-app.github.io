@@ -166,6 +166,51 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 .errHead .btn{background:rgba(255,255,255,.2);}
 #errMsg{white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0 0;-webkit-user-select:text;user-select:text;}
 
+/* 등급 배지·입주 인구 버튼 */
+#rankBadge{
+  min-height:34px;min-width:44px;border:0;border-radius:999px;background:#33406b;color:#ffe2a8;font-family:inherit;
+  font-size:12px;font-weight:800;padding:0 10px;cursor:pointer;white-space:nowrap;max-width:128px;overflow:hidden;text-overflow:ellipsis;
+  touch-action:manipulation;
+}
+#rankBadge.star{background:linear-gradient(90deg,#ffb347,#ffd86b);color:#3a2500;}
+#pop{min-height:44px;border:0;background:transparent;font-family:inherit;cursor:pointer;padding:0 4px;touch-action:manipulation;}
+#popPanel{
+  position:fixed;z-index:12;right:calc(env(safe-area-inset-right) + 8px);top:calc(env(safe-area-inset-top) + 50px);
+  background:rgba(24,30,52,.98);border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.6;box-shadow:0 6px 18px rgba(0,0,0,.5);
+  min-width:200px;
+}
+#popPanel b{color:var(--accent);}
+/* 잠긴 시설 버튼 */
+.tool.locked{opacity:.45;filter:grayscale(.7);}
+/* 진행 막대(등급 패널) */
+.cond{margin:6px 0 8px;font-size:13px;}
+.cond .cbar{height:7px;border-radius:4px;background:#3a4466;overflow:hidden;margin-top:3px;}
+.cond .cbar i{display:block;height:100%;background:var(--accent);}
+.cond.ok .cbar i{background:var(--ok);}
+.cond.ok .cn{color:#8ff0b4;}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0;}
+.chips span{font-size:11px;padding:3px 7px;border-radius:999px;background:#33406b;}
+.chips span.p{background:#1f6b45;color:#c9ffe0;}
+.chips span.f{background:#7a2b30;color:#ffd5d7;}
+.chips span.z{background:#4a4f66;color:#d0d4e4;}
+.chart{display:block;width:100%;height:64px;background:#121729;border-radius:8px;margin:2px 0 8px;}
+.chartT{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;}
+/* 승급·파산·엔딩 카드(화면 전체를 덮어 캔버스 조작을 막는다) */
+#overlay{
+  position:fixed;left:0;top:0;right:0;bottom:0;z-index:15;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);background:rgba(5,8,22,.45);
+}
+#overlay.dim{background:rgba(5,8,22,.78);}
+#overlay.clear{background:rgba(5,8,22,.18);}
+#ovCard{position:relative;z-index:2;text-align:center;}
+#ovCard h2{font-size:22px;color:var(--accent);margin:4px 0 8px;}
+#ovCard .big{font-size:40px;line-height:1.1;margin:0;}
+#ovCard table{margin:8px auto;}
+#ovCard .ltable td{text-align:left;}
+#ovCard .tapNote{font-size:12px;color:var(--muted);}
+.confetti{position:absolute;top:-20px;width:8px;height:12px;border-radius:2px;z-index:1;pointer-events:none;animation:fall linear forwards;}
+@keyframes fall{0%{transform:translate3d(0,0,0) rotate(0);opacity:1;}100%{transform:translate3d(var(--dx),110vh,0) rotate(720deg);opacity:.85;}}
+
 .hidden{display:none !important;}
 </style>
 </head>
@@ -174,8 +219,9 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
   <header id="topbar">
     <div class="row">
       <h1 id="title">마천루</h1>
+      <button id="rankBadge" aria-label="등급"></button>
       <div id="money" class="stat"></div>
-      <div id="pop" class="stat"></div>
+      <button id="pop" class="stat" aria-label="입주 인구"></button>
       <button id="menuBtn" class="btn" aria-label="메뉴">☰</button>
     </div>
     <div class="row">
@@ -212,6 +258,8 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
   <nav id="toolbar"><div id="tabs" class="scrollable"></div><div id="tools" class="scrollable"></div></nav>
 </div>
 
+<div id="popPanel" class="hidden"></div>
+<div id="overlay" class="hidden"><div id="ovCard" class="card scrollable"></div></div>
 <div id="modal" class="hidden"><div id="modalCard" class="card scrollable"></div></div>
 
 <div id="errorBox" class="hidden scrollable">
@@ -270,6 +318,7 @@ const CONFIG = {
     lobby: 5, floor: 2, office: 400, condo: 300, cafe: 200, restaurant: 500, shop: 250, cinema: 1500, hotelRoom: 300, hotelSuite: 900,
     basement: 10,          // 지하 바닥 1칸(굴착비 포함)
     parking: 300, security: 400, medical: 600, janitor: 250,
+    observatory: 10000,    // 하늘정원 전망대(1억, 시설 하나 가격)
   },
   OFFICE_RENT: 30,         // 사무실 하루 임대료
   CONDO_FEE: 4,            // 주거 하루 관리비
@@ -357,6 +406,8 @@ const CONFIG = {
     restaurant: { hours: [[11 * 60, 14 * 60], [17 * 60, 22 * 60]], capacity: 16, stay: [30, 60], spend: 1, minDaily: 25, visitorsPerHour: 10, seatFrom: 0.3, seatEnd: 1.2 },
     shop:       { hours: [[10 * 60, 21 * 60]], capacity: 10, stay: [20, 40], spend: 0.8, minDaily: 15, visitorsPerHour: 5, seatFrom: 0.3, seatEnd: 0.3 },
     cinema:     { shows: [13 * 60, 16 * 60, 19 * 60, 21 * 60 + 30], showLen: 120, entryBefore: 30, capacity: 40, spend: 0.6, minDaily: 40, visitorsPerShow: [20, 40] },
+    // 하늘정원 전망대: 바깥 손님 '관람객'만 온다 · 입장료 spend · 층 보정 없음(ignoreFloor) · 업체 없이 지으면 바로 연다
+    observatory: { hours: [[9 * 60, 22 * 60]], capacity: 60, stay: [30, 60], spend: 1, minDaily: 0, visitorsPerHour: 30, seatFrom: 1.2, seatEnd: 1.2, ignoreFloor: true, visitorRole: 'viewer' },
   },
   STORE_LEAVE: { WARN_DAYS: 2, LEAVE_DAYS: 3 }, // 손님이 기준에 못 미치는 날이 이어진 일수
   VISITOR: {
@@ -364,7 +415,7 @@ const CONFIG = {
     GIVE_UP_WAIT_MIN: 15,     // 엘리베이터를 이만큼 넘게 기다리면 포기
     FLOOR_FACTOR: { ground: 1, b1: 0.8, low: 0.7, sky: 0.8, high: 0.4 }, // 1층 / B1 / 2~LOW_MAX_FLOOR층 / 스카이 로비 / 그 밖
     LOW_MAX_FLOOR: 5,
-    WEEKEND_MULT: { shop: 1.5, cinema: 1.5 },
+    WEEKEND_MULT: { shop: 1.5, cinema: 1.5, observatory: 1.5 },
     CINEMA_SPAWN_SPREAD_MIN: 20, // 입장 시작 뒤 이 시간 동안 나눠서 온다
   },
   HOTEL: {
@@ -401,7 +452,7 @@ const CONFIG = {
   PARKING: {
     SPACES: 6, DAILY_COST: 2, FEE: 0.3,  // 주차면 수 · 하루 운영비 · 바깥 손님 1대 주차 요금
     NO_SPACE_STRESS: 10,                  // 빈 주차면이 없어 거리로 드나들 때
-    CAR_CHANCE: { resident: 0.3, worker: 0.3, visitor: 0.2, guest: 0.3 },
+    CAR_CHANCE: { resident: 0.3, worker: 0.3, visitor: 0.2, viewer: 0.2, guest: 0.3 },
     VISITOR_WEEKEND_CAR: 0.35,
   },
   /* 관리 시설 — 관할은 시설이 있는 층의 위아래 SERVICE_RANGE개 층 */
@@ -435,8 +486,59 @@ const CONFIG = {
   DEV_TAP_WINDOW_MS: 1600,
   TOAST_MS: 2300,
 
+  /* 빌딩 등급 — 등급마다 이름, 승급 조건(이 등급이 되는 조건), 새로 열리는 시설, 지을 수 있는 최고층·최저층.
+   *  조건: { name, value: 현재 값을 구하는 함수, target: 목표 값, cmp: '>='(기본) | '<=', unit, recent: '최근 n일' 기록 조건 } */
+  RANKS: [
+    { name: '새싹 빌딩', maxFloor: 15, minFloor: 0, conds: [],
+      unlocks: ['lobby', 'floor', 'basement', 'stair', 'elevator', 'office', 'condo', 'cafe'] },
+    { name: '동네 빌딩', maxFloor: 25, minFloor: -4, unlocks: ['restaurant', 'shop', 'security', 'parking'],
+      conds: [
+        { name: '입주 인구', value: () => tenantPopulation(), target: 60, unit: '명' },
+        { name: '빌딩 높이', value: () => buildingHeight(), target: 5, unit: '층' },
+      ] },
+    { name: '번화가 빌딩', maxFloor: 40, minFloor: -4, unlocks: ['express', 'hotelRoom', 'medical', 'janitor'],
+      conds: [
+        { name: '입주 인구', value: () => tenantPopulation(), target: 200, unit: '명' },
+        { name: '빌딩 높이', value: () => buildingHeight(), target: 15, unit: '층' },
+        { name: '보안실', value: () => countWorking(['security']), target: 1, unit: '곳' },
+        { name: '카페·식당·상가(입점)', value: () => countOpenStores(['cafe', 'restaurant', 'shop']), target: 3, unit: '곳' },
+      ] },
+    { name: '랜드마크', maxFloor: 55, minFloor: -4, unlocks: ['cinema', 'hotelSuite'],
+      conds: [
+        { name: '입주 인구', value: () => tenantPopulation(), target: 400, unit: '명' },
+        { name: '빌딩 높이', value: () => buildingHeight(), target: 30, unit: '층' },
+        { name: '의료실', value: () => countWorking(['medical']), target: 1, unit: '곳' },
+        { name: '청소실', value: () => countWorking(['janitor']), target: 1, unit: '곳' },
+        { name: '호텔 객실', value: () => countWorking(['hotelRoom', 'hotelSuite']), target: 8, unit: '실' },
+        { name: '최근 7일 입주자 평균 스트레스', value: () => recentAvg('stress', 7), target: 40, cmp: '<=', recent: true },
+      ] },
+    { name: '스카이라인', maxFloor: 60, minFloor: -4, unlocks: ['observatory'],
+      conds: [
+        { name: '입주 인구', value: () => tenantPopulation(), target: 600, unit: '명' },
+        { name: '빌딩 높이', value: () => buildingHeight(), target: 45, unit: '층' },
+        { name: '영화관(입점)', value: () => countOpenStores(['cinema']), target: 1, unit: '곳' },
+        { name: '주차면', value: () => parkingSpaces(), target: 30, unit: '면' },
+        { name: '입주한 층의 보안실 관할', value: () => securityCoverPct(), target: 100, unit: '%' },
+        { name: '최근 7일 화재 손상', value: () => recentSum('fire', 7), target: 0, cmp: '<=', unit: '건', recent: true },
+      ] },
+  ],
+  CERT_NAME: '마천루 ★',     // 인증을 받은 뒤 등급 배지
+  /* 은행 — 대출 한도는 등급별(Lv.1부터) */
+  BANK: {
+    LIMITS: [2000, 5000, 10000, 20000, 30000],
+    STEP: 100,               // 100만 단위로 빌리고 갚는다
+    DAILY_RATE: 0.005,       // 매일 0시 대출 잔액의 0.5% 이자
+    WARN_DAYS: [3, 5],       // 자금이 마이너스인 채로 정산을 맞은 날 수가 이렇게 되면 경고
+    BANKRUPT_DAYS: 7,        // 이 날 수가 되면 파산
+  },
+  HISTORY_DAYS: 30,          // 날마다 남기는 기록(G.history)
+  /* 하늘정원 전망대와 마천루 인증 평가 주간 */
+  OBSERVATORY: { FLOOR: 60, WIDTH: 16 },
+  EVAL: { DAYS: 7, MAX_STRESS: 35, MAX_WAIT_MIN: 6, LOG_DAYS: 14 },
+  FIREWORKS: { SECONDS: 14, AFTER_CLOSE_SEC: 5, PER_SEC: 2.2 },
+
   SAVE_KEY: 'app-49fs1:save',
-  SAVE_VERSION: 4,
+  SAVE_VERSION: 5,
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
 const SC = CONFIG.STRESS;
@@ -469,6 +571,7 @@ const LEDGER_ITEMS = [
   { key: 'elevator', label: '엘리베이터 운영비', out: true },
   { key: 'mgmt', label: '관리 시설 운영비', out: true }, { key: 'parking', label: '주차장 운영비', out: true },
   { key: 'extClean', label: '외부 청소비', out: true }, { key: 'repair', label: '소방·수리비', out: true },
+  { key: 'interest', label: '대출 이자', out: true },
 ];
 function newLedger() { const L = {}; for (const it of LEDGER_ITEMS) L[it.key] = 0; return L; }
 function ledgerSums(L) {
@@ -659,8 +762,114 @@ const FACILITY_TYPES = {
     spot: (fac, slot) => fac.x + fac.w * [0.42, 0.6, 0.78][slot % 3],
     draw: drawJanitor, isLit: () => true,
   },
+  // 최종 목표: 업체 입점 없이 지으면 바로 연다(autoOpen). 처음 지으면 마천루 인증 평가 주간이 시작된다
+  observatory: {
+    name: '하늘정원 전망대', toolName: '전망대', category: 'commerce', placement: 'block', width: CONFIG.OBSERVATORY.WIDTH,
+    cost: CONFIG.PRICES.observatory, costFor: () => CONFIG.PRICES.observatory,
+    priceLabel: fmtMoney(CONFIG.PRICES.observatory), swatch: '#5fbf7f',
+    allowedFloors: f => f === CONFIG.OBSERVATORY.FLOOR, floorRuleText: `${CONFIG.OBSERVATORY.FLOOR}층 전용`,
+    store: CONFIG.SHOPS.observatory, incomeKey: 'storeSales', autoOpen: true, isObservatory: true,
+    hint: storeHint('하늘정원 전망대', CONFIG.SHOPS.observatory, CONFIG.OBSERVATORY.WIDTH, `${CONFIG.OBSERVATORY.FLOOR}층 전용`,
+      ` · 관람객 시간당 ${CONFIG.SHOPS.observatory.visitorsPerHour}명 · 입장료 ${CONFIG.SHOPS.observatory.spend}만`),
+    draw: drawObservatory, isLit: fac => storeState(fac) !== 'closed',
+  },
 };
 const FT = FACILITY_TYPES;
+
+/* =====================================================================
+ * 빌딩 등급 — G.rank(1~RANKS.length). 잠금과 층 제한은 새로 짓거나 늘릴 때만 건다(이미 지은 것은 그대로)
+ * ===================================================================== */
+const RANKS = CONFIG.RANKS;
+const TYPE_RANK = (() => { const m = {}; RANKS.forEach((r, i) => { for (const k of r.unlocks) m[k] = i + 1; }); return m; })();
+function curRank() { return G && G.rank ? clamp(Math.floor(G.rank), 1, RANKS.length) : 1; }
+function rankDef(lv) { return RANKS[clamp(lv, 1, RANKS.length) - 1]; }
+function rankTitle(lv) { return `Lv.${lv} ${rankDef(lv).name}`; }
+function typeRank(key) { return TYPE_RANK[key] || 1; }   // 표에 없는 시설은 처음부터 열림
+function typeUnlocked(key) { return typeRank(key) <= curRank(); }
+function lockText(key) { return `${rankTitle(typeRank(key))}에서 열림`; }
+// lo~hi층에 새로 지을 수 없으면 이유 문구, 지을 수 있으면 ''
+function rankFloorFail(lo, hi) {
+  const lv0 = curRank(), D = rankDef(lv0);
+  if (hi > D.maxFloor) {
+    for (let lv = lv0 + 1; lv <= RANKS.length; lv++) if (rankDef(lv).maxFloor >= hi) return `등급 제한 · ${rankTitle(lv)}에서 ${floorLabel(rankDef(lv).maxFloor)}까지`;
+    return `등급 제한 · ${floorLabel(D.maxFloor)}까지`;
+  }
+  if (lo < D.minFloor) {
+    for (let lv = lv0 + 1; lv <= RANKS.length; lv++) if (rankDef(lv).minFloor <= lo) return `등급 제한 · ${rankTitle(lv)}에서 ${floorLabel(rankDef(lv).minFloor)}까지`;
+    return `등급 제한 · ${floorLabel(D.minFloor)}까지`;
+  }
+  return '';
+}
+function rankFloorText(lv) { const D = rankDef(lv); return `${floorLabel(D.minFloor)}~${floorLabel(D.maxFloor)}`; }
+
+/* 등급 조건의 현재 값 */
+// 입주 인구 = 주민 + 사무실 직원(바깥 손님·호텔 손님·관리 직원 제외)
+function tenantPopulation() { let n = 0; for (const p of R.personMap.values()) if (p.role === 'resident' || p.role === 'worker') n++; return n; }
+// 빌딩 높이 = 승강로를 뺀 시설이 있는 가장 높은 지상층(지하는 세지 않는다)
+function buildingHeight() {
+  let m = 0;
+  for (const f of R.facMap.values()) if (!FT[f.type].isElevator && topOf(f) > m) m = topOf(f);
+  return m;
+}
+// 불나거나 손상된 시설은 세지 않는다
+function countWorking(types) {
+  let n = 0;
+  for (const f of R.facMap.values()) if (types.indexOf(f.type) >= 0 && !outOfService(f)) n++;
+  return n;
+}
+// 업체가 입점해 있고(공실 제외) 불나거나 손상되지 않은 매장
+function countOpenStores(types) {
+  let n = 0;
+  for (const f of R.stores) if (types.indexOf(f.type) >= 0 && f.status === 'occupied' && !outOfService(f)) n++;
+  return n;
+}
+function parkingSpaces() { let n = 0; for (const pk of R.parkings) n += (pk.slots && pk.slots.length) || PK.SPACES; return n; }
+// 입주한 층(입주한 사무실·주거·매장, 투숙 중인 객실이 있는 층) 가운데 보안실 관할 안인 층의 비율(%)
+function inhabitedFloors() {
+  const s = new Set();
+  for (const f of R.facMap.values()) {
+    const T = FT[f.type];
+    if (!((T.tenancy || T.store || T.hotel) && f.status === 'occupied')) continue;
+    for (let k = f.floor; k <= topOf(f); k++) s.add(k);
+  }
+  return s;
+}
+function securityCoverPct() {
+  const fl = inhabitedFloors(); if (!fl.size) return 100;
+  let c = 0; for (const k of fl) if (covered('security', k)) c++;
+  return Math.floor(c / fl.size * 100);
+}
+function liveTenantStress() {
+  let s = 0, n = 0;
+  for (const p of R.personMap.values()) if (p.role === 'resident' || p.role === 'worker') { s += curStress(p); n++; }
+  return n ? s / n : 0;
+}
+// 최근 n일 기록(G.history)의 평균·합. 기록이 아직 없으면 평균은 지금 값, 합은 0
+function recentAvg(key, n) {
+  const h = (G && G.history || []).slice(-n);
+  if (!h.length) return key === 'stress' ? liveTenantStress() : 0;
+  return h.reduce((a, e) => a + (Number(e[key]) || 0), 0) / h.length;
+}
+function recentSum(key, n) { return (G && G.history || []).slice(-n).reduce((a, e) => a + (Number(e[key]) || 0), 0); }
+// lv 등급이 되는 조건마다 { c, cur, ok }. assumeRecent: '최근 n일' 조건을 통과로 본다(v4 저장 불러오기)
+function checkConds(lv, assumeRecent) {
+  if (lv < 2 || lv > RANKS.length) return [];
+  return rankDef(lv).conds.map(c => {
+    const cur = Number(c.value()) || 0;
+    const ok = (assumeRecent && c.recent) || (c.cmp === '<=' ? cur <= c.target : cur >= c.target);
+    return { c, cur, ok };
+  });
+}
+function rankReady(lv, assumeRecent) { const a = checkConds(lv, assumeRecent); return a.length > 0 && a.every(x => x.ok); }
+// 지금 빌딩으로 Lv.2부터 차례로 검사해 채운 데까지
+function rankFromBuilding() {
+  let lv = 1;
+  while (lv < RANKS.length && rankReady(lv + 1, true)) lv++;
+  return lv;
+}
+function fmtCondVal(v) { return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1); }
+function loanLimit() { return CONFIG.BANK.LIMITS[curRank() - 1] || 0; }
+function loanInterest() { return G && G.loan > 0 ? Math.round(G.loan * CONFIG.BANK.DAILY_RATE * 10) / 10 : 0; }
 
 /* =====================================================================
  * 상태 — G: 저장되는 게임 상태, R: G에서 다시 만들 수 있는 실행용 자료
@@ -689,7 +898,7 @@ const R = {
   sirens: [],            // 거리의 소방차·구급차 그림 { kind, from, until }
   fireZone: new Set(),   // 화재로 대피 중인 층
 };
-const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic' };
+const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic', overlay: null };
 const cam = { x: 0, y: 0, zoom: 1 };
 
 class EventHeap {
@@ -726,6 +935,17 @@ function freshGameState() {
     money: CONFIG.START_MONEY, time: CONFIG.START_TIME, nextId: 1, lastSettle: null, nextVacancyCheck: CONFIG.START_TIME,
     ledger: newLedger(), yesterday: null,
     jobs: [], fires: [], incidentLog: [], incidentsOn: true, fireAt: null, noParkToday: 0,
+    ...freshProgress(),
+  };
+}
+// 5단계 필드(등급·기록·대출·파산·평가 주간·엔딩) 기본값
+function freshProgress() {
+  return {
+    rank: 1, history: [], loan: 0, negDays: 0, bankrupt: null,
+    daySample: { sum: 0, n: 0 }, dayFireDamage: 0,
+    evalWeek: { started: false, streak: 0, days: [] },
+    ending: { done: false, acked: false, record: null },
+    stats: { maxRank: 1, maxFloor: 0, maxPop: 0, totalIncome: 0, incidents: 0 },
   };
 }
 function resetRuntime() {
@@ -840,12 +1060,17 @@ function validatePlacement(typeKey, args) {
   const T = FT[typeKey];
   const res = { typeKey, ok: false, reason: '', cost: 0, items: [], area: null };
   const fail = reason => { res.ok = false; res.reason = reason; return res; };
+  if (!T) return fail('알 수 없는 시설');
+  // 등급: 잠긴 시설, 지금 등급에서 지을 수 없는 층(각 배치 방식의 층 규칙 검사 바로 뒤에 본다)
+  const locked = !typeUnlocked(typeKey);
+  const rankFail = (lo, hi) => (locked ? '잠김 · ' + lockText(typeKey) : rankFloorFail(lo, hi));
 
   if (T.placement === 'cells') {
     const f = args.floor;
     const x0 = clamp(Math.min(args.x0, args.x1), 0, GW - 1), x1 = clamp(Math.max(args.x0, args.x1), 0, GW - 1);
     res.area = { x: x0, w: x1 - x0 + 1, floor: f, top: f };
     if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    { const rf = rankFail(f, f); if (rf) return fail(rf); }
     let missing = false;
     for (let c = x0; c <= x1; c++) {
       if (cellAt(f, c)) continue;              // 이미 지은 칸은 건너뛴다
@@ -864,6 +1089,7 @@ function validatePlacement(typeKey, args) {
     for (let ff = f; ff <= top; ff++) {
       if (!floorAllowed(T, ff)) return fail('층 제한 · ' + T.floorRuleText + (H > 1 ? ` · 높이 ${H}개 층` : ''));
     }
+    { const rf = rankFail(f, top); if (rf) return fail(rf); }
     for (let ff = f; ff <= top; ff++) for (let c = x; c < x + T.width; c++) if (cellAt(ff, c)) return fail('겹침');
     if (!areaSupported(f, top, x, T.width)) return fail(supportFailText(f));
     res.items.push({ floor: f, x, w: T.width, top });
@@ -876,6 +1102,7 @@ function validatePlacement(typeKey, args) {
     res.area = { x, w: T.width, floor: lo, top: hi };
     res.cost = placementCost(T, T.width, n);
     for (let f = lo; f <= hi; f++) if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    { const rf = rankFail(lo, hi); if (rf) return fail(rf); }
     if (T.spec.MAX_SPAN && n > T.spec.MAX_SPAN) return fail(`구간 한도 · 최대 ${T.spec.MAX_SPAN}개 층 (지금 ${n})`);
     for (let f = lo; f <= hi; f++) for (let c = x; c < x + T.width; c++) if (cellAt(f, c)) return fail('겹침');
     if (!areaSupported(lo, hi, x, T.width)) return fail(supportFailText(hi));
@@ -885,6 +1112,7 @@ function validatePlacement(typeKey, args) {
     res.area = { x, w: T.width, floor: f, top: f + 1 };
     res.cost = T.cost;
     if (!floorAllowed(T, f) || !floorAllowed(T, f + 1)) return fail(`층 제한 · 계단은 ${floorLabel(CONFIG.MIN_FLOOR)}~${floorLabel(CONFIG.MAX_FLOOR - 1)}(아래층 기준)`);
+    { const rf = rankFail(f, f + 1); if (rf) return fail(rf); }
     for (let ff = f; ff <= f + 1; ff++) for (let c = x; c < x + T.width; c++) if (cellAt(ff, c)) return fail('겹침');
     if (!areaSupported(f, f + 1, x, T.width)) return fail(supportFailText(f + 1));
     res.items.push({ floor: f, x, w: T.width, top: f + 1 });
@@ -903,13 +1131,17 @@ function createFacility(typeKey, it) {
   const T = FT[typeKey];
   const fac = {
     id: G.nextId++, type: typeKey, floor: it.floor, top: it.top, x: it.x, w: it.w,
-    status: (T.tenancy || T.store || T.hotel) ? 'vacant' : 'none', moveInAt: null, reason: null,
+    status: T.autoOpen ? 'occupied' : (T.tenancy || T.store || T.hotel) ? 'vacant' : 'none', moveInAt: null, reason: null,
     tenants: [], inside: 0, incoming: 0, builtAt: G.time,
   };
   if (T.isElevator) { fac.cars = [newCar(fac)]; fac.waiting = {}; fac.stats = newWaitStats(); }
   if (T.isStair) fac.usesToday = 0;
   if (T.tenancy) { fac.unhappyDays = 0; fac.reletAt = null; fac.evicted = false; }
-  if (T.store) initStoreFields(fac);
+  if (T.store) { initStoreFields(fac); if (T.autoOpen) fac.movedInDay = dayIndex(G.time); }
+  if (T.isObservatory && G.evalWeek && !G.evalWeek.started && !(G.ending && G.ending.done)) {
+    G.evalWeek.started = true; G.evalWeek.streak = 0;
+    setTimeout(() => toast(`🌳 하늘정원 전망대 완공!\n마천루 인증 평가 주간이 시작됩니다 — ${CONFIG.EVAL.DAYS}일 연속으로\n입주자 평균 스트레스 ${CONFIG.EVAL.MAX_STRESS} 이하 · 엘리베이터 평균 대기 ${CONFIG.EVAL.MAX_WAIT_MIN}분 이하`, 'good', 7000), 0);
+  }
   if (T.hotel) initHotelFields(fac);
   initIncidentFields(fac);
   addFacility(fac);
@@ -964,7 +1196,16 @@ function performBuild(res) {
   for (const it of res.items) createFacility(res.typeKey, it);
   G.money -= res.cost;
   updateVacancies();
+  noteBuildingStats();
   toast(`${T.name}${res.items.length > 1 ? ' ' + res.items.length + '칸' : ''} 건설 (-${fmtMoney(res.cost)})`);
+}
+// 결과 화면용 최고 기록(최고 층·최대 입주 인구·최고 등급)
+function noteBuildingStats() {
+  if (!G || !G.stats) return;
+  const S = G.stats;
+  S.maxFloor = Math.max(S.maxFloor || 0, buildingHeight());
+  S.maxPop = Math.max(S.maxPop || 0, tenantPopulation());
+  S.maxRank = Math.max(S.maxRank || 1, curRank());
 }
 
 function canDemolish(fac) {
@@ -1049,6 +1290,8 @@ function shaftExtendCheck(e, dir) {
   const T = FT[e.type], S = T.spec, cost = S.COST_PER_FLOOR;
   const nf = dir > 0 ? topOf(e) + 1 : e.floor - 1;
   if (!floorAllowed(T, nf)) return { ok: false, reason: '층 제한', cost, nf };
+  if (!typeUnlocked(e.type)) return { ok: false, reason: '잠김 · ' + lockText(e.type), cost, nf };
+  { const rf = rankFloorFail(nf, nf); if (rf) return { ok: false, reason: rf, cost, nf }; }
   const span = topOf(e) - e.floor + 2;
   if (S.MAX_SPAN && span > S.MAX_SPAN) return { ok: false, reason: `구간 한도 (최대 ${S.MAX_SPAN}개 층)`, cost, nf };
   for (let c = e.x; c < e.x + e.w; c++) {
@@ -1328,7 +1571,8 @@ const PERSON_ROLES = {
       return steps;
     },
   },
-  visitor: { label: '바깥 손님', transient: true, base: () => 'street' },   // 일과는 만들 때 정한다
+  visitor: { label: '바깥 손님', transient: true, outsider: true, base: () => 'street' },   // 일과는 만들 때 정한다
+  viewer: { label: '관람객', transient: true, outsider: true, base: () => 'street' },     // 하늘정원 전망대의 바깥 손님
   guest: { label: '호텔 손님', base: p => (p.checkout ? 'street' : 'home') }, // 일과는 체크인 때 정한다
   // 관리 직원: 집(home)은 자기 관리 시설. 출퇴근 없이 늘 그 안에 있다가 일이 생기면 현장에 다녀온다(staffAct)
   staff: { label: '관리 직원', base: () => 'home' },
@@ -1354,7 +1598,7 @@ function newPerson(role, fac, slot) {
   };
 }
 function carChance(role) {
-  if (role === 'visitor') return isWeekend(dayIndex(G.time)) ? PK.VISITOR_WEEKEND_CAR : PK.CAR_CHANCE.visitor;
+  if (PERSON_ROLES[role] && PERSON_ROLES[role].outsider) return isWeekend(dayIndex(G.time)) ? PK.VISITOR_WEEKEND_CAR : (PK.CAR_CHANCE[role] || 0);
   return PK.CAR_CHANCE[role] || 0;
 }
 function noteStress(p, text) { p.stressNote = { text, at: G.time }; }
@@ -1996,6 +2240,7 @@ function longestWaitNow(e) {
  * 시간과 경제
  * ===================================================================== */
 function tick(dt) {
+  if (simBlocked()) return; // 파산했거나 엔딩 카드가 떠 있으면 게임 시간이 멈춘다(개발자 메뉴의 건너뛰기도)
   const prevDay = dayIndex(G.time), prevHour = Math.floor(G.time / 60), prevMin = Math.floor(G.time);
   G.time += dt;
   if (G.time >= R.nextCacheFlush) { R.routeCache = new Map(); R.nextCacheFlush = G.time + CONFIG.ROUTE.CACHE_REFRESH_MIN; }
@@ -2007,7 +2252,14 @@ function tick(dt) {
   if (dayIndex(G.time) !== prevDay) settleDay(prevDay);
   if (Math.floor(G.time / 60) !== prevHour) onGameHour();
 }
-function onGameHour() { saveGame(); }
+function onGameHour() { sampleTenantStress(); saveGame(); }
+function simBlocked() { return !G || !!G.bankrupt || UI.overlay === 'ending'; }
+// 그날 입주자 평균 스트레스: 매시 입주자(주민·직원) 평균을 모아 0시에 평균 낸다
+function sampleTenantStress() {
+  if (!G.daySample) G.daySample = { sum: 0, n: 0 };
+  if (!tenantPopulation()) return;
+  G.daySample.sum += liveTenantStress(); G.daySample.n++;
+}
 
 function onGameMinute() {
   updateFires();
@@ -2023,7 +2275,7 @@ function onGameMinute() {
 //               / 엘리베이터·관리 시설·주차장 운영비. 불나거나 손상된 시설은 수입이 없다.
 function dailyTotals(day) {
   if (day == null) day = dayIndex(G.time);
-  const items = { rent: 0, condoFee: 0, storeSales: 0, elevator: 0, mgmt: 0, parking: 0 };
+  const items = { rent: 0, condoFee: 0, storeSales: 0, elevator: 0, mgmt: 0, parking: 0, interest: loanInterest() };
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
     if (T.dailyIncome && fac.status === 'occupied' && !outOfService(fac)) items[T.incomeKey || 'rent'] += T.dailyIncome;
@@ -2038,7 +2290,8 @@ function dailyTotals(day) {
 function facDailyExpense(fac) { const T = FT[fac.type]; return T.dailyExpenseFor ? T.dailyExpenseFor(fac) : (T.dailyExpense || 0); }
 function addLedger(key, v) { if (!G.ledger) G.ledger = newLedger(); G.ledger[key] = (Number(G.ledger[key]) || 0) + v; }
 function settleDay(d) {
-  const t = dailyTotals(d);
+  const waitAvg = elevatorWaitAvg(); // 대기 통계를 지우기 전에
+  const t = dailyTotals(d);          // 대출 이자(interest)도 여기서 한 번만 낸다
   G.money += t.income - t.expense;
   for (const k in t.items) addLedger(k, t.items[k]);
   // 그날 받은 입주금·숙박비까지 합친 하루 내역
@@ -2083,14 +2336,100 @@ function settleDay(d) {
   }
   // 새 날의 사건(화재 예약·위생 문제·도난 예약)
   for (const s of rollDailyIncidents(d + 1)) notes.push(s);
-  const lines = [`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`,
-    `매장 매출 +${fmtMoney(L.storeSales || 0)} · 숙박비 +${fmtMoney(L.lodging || 0)} · 주차 요금 +${fmtMoney(L.parkFee || 0)}`,
+  // 기록·마이너스 일수(파산)·승급·평가 주간
+  const prog = settleProgress(d, net, sums.income, waitAvg);
+  const lines = [`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`];
+  for (const s of prog.top) lines.push(s);
+  lines.push(`매장 매출 +${fmtMoney(L.storeSales || 0)} · 숙박비 +${fmtMoney(L.lodging || 0)} · 주차 요금 +${fmtMoney(L.parkFee || 0)}`,
     `관리 시설 운영비 -${fmtMoney(L.mgmt || 0)} · 주차장 운영비 -${fmtMoney(L.parking || 0)}`,
-    `외부 청소비 -${fmtMoney(L.extClean || 0)} · 소방·수리비 -${fmtMoney(L.repair || 0)}`];
+    `외부 청소비 -${fmtMoney(L.extClean || 0)} · 소방·수리비 -${fmtMoney(L.repair || 0)}` + (L.interest ? ` · 대출 이자 -${fmtMoney(L.interest)}` : ''));
   const MAXN = 4;
   for (let i = 0; i < notes.length && i < MAXN; i++) lines.push(notes[i]);
   if (notes.length > MAXN) lines.push(`외 ${notes.length - MAXN}곳`);
-  toast(lines.join('\n'), notes.length || net < 0 ? 'bad' : 'good', notes.length ? 6000 : 3500);
+  const warn = notes.length || prog.top.length;
+  toast(lines.join('\n'), warn || net < 0 ? (prog.good && !notes.length ? 'good' : 'bad') : 'good', warn ? 6000 : 3500);
+  if (prog.rankUp) renderTools(); // 새로 열린 시설 버튼
+  if (prog.bankrupt) showBankrupt();
+  else if (prog.ending) triggerEnding(d + 1);
+  else if (prog.rankUp) showRankUp(prog.rankUp);
+}
+// 모든 엘리베이터의 오늘 평균 대기(분): 탄 사람의 대기 + 아직 기다리는 사람의 지금까지 대기
+function elevatorWaitAvg() {
+  let sum = 0, n = 0;
+  for (const e of R.elevators) {
+    const st = e.stats; if (st) { sum += st.sum; n += st.n; }
+    for (const k in e.waiting) for (const id of e.waiting[k]) {
+      const p = R.personMap.get(id); if (p && p.waitSince != null) { sum += Math.max(0, G.time - p.waitSince); n++; }
+    }
+  }
+  return n ? sum / n : 0;
+}
+function round1(v) { return Math.round((Number(v) || 0) * 10) / 10; }
+// 0시 정산의 5단계 처리 — 정산 한 번에 한 번씩만 부른다. top: 정산 알림 맨 위에 붙일 문구
+function settleProgress(d, net, income, waitAvg) {
+  const out = { top: [], rankUp: 0, ending: false, bankrupt: false, good: false };
+  G.stats.totalIncome = (Number(G.stats.totalIncome) || 0) + income;
+  // 날마다 남기는 기록(최근 HISTORY_DAYS일)
+  const ds = G.daySample || { sum: 0, n: 0 };
+  const entry = {
+    day: d + 1, pop: tenantPopulation(), stress: round1(ds.n ? ds.sum / ds.n : liveTenantStress()),
+    wait: round1(waitAvg), fire: G.dayFireDamage || 0, net: round1(net),
+  };
+  G.history.push(entry);
+  if (G.history.length > CONFIG.HISTORY_DAYS) G.history.splice(0, G.history.length - CONFIG.HISTORY_DAYS);
+  G.daySample = { sum: 0, n: 0 }; G.dayFireDamage = 0;
+  noteBuildingStats();
+  // 자금이 마이너스인 채로 정산을 맞은 날 수
+  const B = CONFIG.BANK;
+  if (G.money < 0) {
+    G.negDays = (G.negDays || 0) + 1;
+    if (G.negDays >= B.BANKRUPT_DAYS) { declareBankrupt(d); out.bankrupt = true; return out; }
+    if (B.WARN_DAYS.indexOf(G.negDays) >= 0) out.top.push(`⚠ 파산까지 ${B.BANKRUPT_DAYS - G.negDays}일 — 은행에서 대출하거나 시설을 정리하세요`);
+  } else G.negDays = 0;
+  // 승급(하루에 한 단계)
+  if (curRank() < RANKS.length && rankReady(curRank() + 1)) {
+    G.rank = curRank() + 1; out.rankUp = G.rank; out.good = true;
+    out.top.push(`🎉 등급 상승 — ${rankTitle(G.rank)}`);
+    noteBuildingStats();
+  }
+  // 마천루 인증 평가 주간
+  const ev = evalDay(entry);
+  if (ev) { out.top.push(ev.text); if (ev.pass) out.good = true; if (ev.ending) out.ending = true; }
+  return out;
+}
+// 전망대가 열려 있는가(철거·화재·손상·개장 준비 중이면 평가 주간이 멈춘다)
+function observatoryStatus() {
+  let any = null, why = '전망대가 없음';
+  for (const f of R.stores) {
+    if (!FT[f.type].isObservatory) continue;
+    any = f;
+    if (outOfService(f)) { why = f.fire != null ? '전망대 화재' : '전망대 손상 — 수리 필요'; continue; }
+    if (f.status !== 'occupied') { why = '전망대 개장 준비 중'; continue; }
+    if (f.reason) { why = `전망대 개장 준비 중 — ${f.reason}`; continue; }
+    return { ok: true, fac: f };
+  }
+  return { ok: false, fac: any, reason: why };
+}
+// 평가 주간 하루: 통과하면 연속 +1, 실패·멈춤이면 0으로. 연속 EVAL.DAYS일이면 엔딩
+function evalDay(entry) {
+  const E = G.evalWeek, C = CONFIG.EVAL;
+  if (!E || !E.started || G.ending.done) return null;
+  const obs = observatoryStatus();
+  let rec, text, pass = false;
+  if (!obs.ok) {
+    E.streak = 0;
+    rec = { day: entry.day, stress: entry.stress, wait: entry.wait, pass: false, paused: true, why: obs.reason };
+    text = `⏸ 평가 주간 멈춤 — ${obs.reason} (연속 기록 0)`;
+  } else {
+    pass = entry.stress <= C.MAX_STRESS && entry.wait <= C.MAX_WAIT_MIN;
+    E.streak = pass ? E.streak + 1 : 0;
+    rec = { day: entry.day, stress: entry.stress, wait: entry.wait, pass };
+    text = pass ? `✓ 평가 주간 통과 ${E.streak}/${C.DAYS}일 (스트레스 ${entry.stress} · 대기 ${entry.wait}분)`
+      : `✗ 평가 주간 실패 — 연속 기록 0 (스트레스 ${entry.stress}/${C.MAX_STRESS} · 대기 ${entry.wait}/${C.MAX_WAIT_MIN}분)`;
+  }
+  E.days.push(rec);
+  if (E.days.length > C.LOG_DAYS) E.days.splice(0, E.days.length - C.LOG_DAYS);
+  return { text, pass, ending: E.streak >= C.DAYS };
 }
 function evictFacility(fac) {
   for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
@@ -2226,8 +2565,8 @@ function floorFactor(f) {
   return F.high;
 }
 function visitorMult(fac) {
-  const we = isWeekend(dayIndex(G.time));
-  return floorFactor(fac.floor) * (we ? (CONFIG.VISITOR.WEEKEND_MULT[fac.type] || 1) : 1);
+  const we = isWeekend(dayIndex(G.time)), S = FT[fac.type].store;
+  return (S && S.ignoreFloor ? 1 : floorFactor(fac.floor)) * (we ? (CONFIG.VISITOR.WEEKEND_MULT[fac.type] || 1) : 1);
 }
 function startShowSpawn(fac) {
   const S = FT[fac.type].store;
@@ -2252,7 +2591,8 @@ function spawnVisitors() {
 }
 function spawnVisitor(fac) {
   if (R.visitorCount >= CONFIG.VISITOR.MAX || seatsLeft(fac) <= 0) return null;
-  return createPerson('visitor', null, 0, [{ go: 'visit', fac: fac.id }, { go: 'street' }], true);
+  const S = FT[fac.type].store, role = (S && S.visitorRole) || 'visitor';
+  return createPerson(role, null, 0, [{ go: 'visit', fac: fac.id }, { go: 'street' }], true);
 }
 // 엘리베이터를 너무 오래 기다린 바깥 손님은 포기하고 거리로(매출 없음)
 function visitorGiveUp() {
@@ -2413,7 +2753,7 @@ function occupyParking(p, pk, i) {
   if (pk.slots[i]) { const j = pk.slots.indexOf(0); if (j < 0) return; i = j; }
   pk.slots[i] = p.id; p.parkedAt = pk.id; p.parkSlot = i;
   pk.usesToday = (pk.usesToday || 0) + 1;
-  if (p.role === 'visitor') { // 바깥 손님 주차 요금
+  if (roleOf(p).outsider) { // 바깥 손님(관람객 포함) 주차 요금
     G.money += PK.FEE; addLedger('parkFee', PK.FEE);
     pk.feeToday = (pk.feeToday || 0) + PK.FEE;
   }
@@ -2685,6 +3025,7 @@ function spreadFire(fac, inc) {
 function extinguishFac(fac, inc) {
   fac.fire = null; fac.damagedAt = G.time; fac.damageLeft = false;
   if (inc) inc.burnt++;
+  G.dayFireDamage = (G.dayFireDamage || 0) + 1; // 그날의 화재 손상 건수(기록·등급 조건)
   invalidateCoverage();
 }
 function extinguishNext(inc) { // 가장 오래 탄 시설부터
@@ -2780,7 +3121,7 @@ function checkDamaged() {
     const T = FT[fac.type];
     let left = false;
     if (T.tenancy && fac.status === 'occupied') { evictFacility(fac); left = true; }
-    else if (T.store && fac.status === 'occupied') { storeLeave(fac); left = true; }
+    else if (T.store && !T.autoOpen && fac.status === 'occupied') { storeLeave(fac); left = true; } // 전망대는 떠날 업체가 없다
     else if (T.hotel && fac.tenants.length) {
       for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
       fac.status = 'cleanWait'; fac.checkoutAt = null; fac.groupStress = []; left = true;
@@ -2942,6 +3283,7 @@ function incidentTimers() {
 function addLog(floor, text, result) {
   const e = { id: G.nextId++, t: G.time, floor, text, result: result || '' };
   G.incidentLog.unshift(e);
+  if (G.stats) G.stats.incidents = (Number(G.stats.incidents) || 0) + 1; // 결과 화면의 사건 수(기록은 30건까지지만 수는 모두 센다)
   if (G.incidentLog.length > INC.LOG_MAX) G.incidentLog.length = INC.LOG_MAX;
   return e.id;
 }
@@ -3642,6 +3984,89 @@ function drawHotelRoom(c, fac, x, y, w, h, env, lit) {
   }
   drawStoreWalls(c, x, y, w, h, suite ? '#c7bbe0' : '#b9d4d0');
 }
+// 하늘정원 전망대: 위층 공간에 유리 돔 지붕, 안에는 나무·꽃밭·벤치·망원경. 밤에는 정원 조명이 켜진다
+const FLOWERS = ['#ff6b8a', '#ffd166', '#f78c6b', '#c792ea', '#ffffff', '#ff9ff3'];
+function drawObservatory(c, fac, x, y, w, h, env, lit) {
+  const fl = y + h - 2.5, cx = x + w / 2, rx = w / 2 - 1.5, dh = FH * 1.55, night = env.dark || 0;
+  const lampsOn = night > 0.15;
+  // 유리 돔
+  c.save();
+  c.beginPath(); c.ellipse(cx, y, rx, dh, 0, Math.PI, Math.PI * 2); c.closePath();
+  const dg = c.createLinearGradient(0, y - dh, 0, y);
+  dg.addColorStop(0, rgbCss(mixRgb(hexRgb('#d8f0ff'), hexRgb('#22345e'), night), 0.55));
+  dg.addColorStop(1, rgbCss(mixRgb(hexRgb('#a9d8f2'), hexRgb('#1a2848'), night), 0.4));
+  c.fillStyle = dg; c.fill();
+  if (lampsOn) { // 돔 안에 번지는 정원 조명
+    c.clip();
+    const g = c.createRadialGradient(cx, y, 4, cx, y, rx);
+    g.addColorStop(0, `rgba(255,214,140,${0.45 * night})`); g.addColorStop(1, 'rgba(255,214,140,0)');
+    c.fillStyle = g; c.fillRect(x, y - dh, w, dh);
+  }
+  c.restore();
+  c.strokeStyle = night > 0.5 ? '#8fa3c4' : '#e9f2f8'; c.lineWidth = 1;
+  for (const k of [1, 0.72, 0.42, 0.14]) { c.beginPath(); c.ellipse(cx, y, rx * k, dh, 0, Math.PI, Math.PI * 2); c.stroke(); }
+  for (const t of [0.38, 0.72]) {
+    const hw = rx * Math.sqrt(1 - t * t);
+    c.beginPath(); c.moveTo(cx - hw, y - dh * t); c.lineTo(cx + hw, y - dh * t); c.stroke();
+  }
+  c.fillStyle = 'rgba(255,255,255,0.35)'; // 유리 반사
+  c.beginPath(); c.ellipse(cx - rx * 0.45, y - dh * 0.55, 3, dh * 0.28, -0.5, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#7d8a99'; c.fillRect(cx - 1, y - dh - 6, 2, 6);
+  c.fillStyle = lampsOn ? '#ff5d5d' : '#c7cfd8'; c.beginPath(); c.arc(cx, y - dh - 6.5, 1.8, 0, Math.PI * 2); c.fill(); // 항공 장애등
+  c.fillStyle = '#6f7d8c'; c.fillRect(x, y - 1.5, w, 3); // 돔 받침 띠
+  // 실내: 유리 너머 하늘
+  const sky = mixRgb(env.skyBotRgb || hexRgb('#b3dbf7'), hexRgb('#ffffff'), 0.25 * (1 - night));
+  c.fillStyle = rgbCss(sky); c.fillRect(x, y + 1.5, w, h - 1.5);
+  c.fillStyle = 'rgba(255,255,255,0.18)';
+  for (let i = 1; i < fac.w; i += 2) c.fillRect(x + i * CW, y + 1.5, 0.8, h - 8);
+  // 잔디와 돌길
+  c.fillStyle = '#5aa364'; rr(c, x + 1, fl - 7, w - 2, 7, 3); c.fill();
+  c.fillStyle = '#4b8f55'; for (let i = 0; i < fac.w * 3; i++) c.fillRect(x + 2 + i * CW / 3, fl - 7.5, 1, 1.5);
+  c.fillStyle = '#d9cfb8'; c.fillRect(x, fl - 1.8, w, 1.8);
+  // 꽃밭
+  for (let i = 0; i < fac.w * 4; i++) {
+    const s = hash3(fac.id, i, 5);
+    if (s > 0.55) continue;
+    c.fillStyle = FLOWERS[Math.floor(hash3(fac.id, i, 6) * FLOWERS.length)];
+    c.beginPath(); c.arc(x + 3 + i * (w - 6) / (fac.w * 4), fl - 6 - s * 2.5, 1.1, 0, Math.PI * 2); c.fill();
+  }
+  // 나무
+  for (const fx of [0.07, 0.3, 0.6, 0.9]) {
+    const tx = x + w * fx;
+    c.fillStyle = '#7a5537'; c.fillRect(tx - 1, fl - 17, 2, 11);
+    c.fillStyle = '#3d8b4f'; c.beginPath(); c.arc(tx, fl - 21, 7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#4fa863'; c.beginPath(); c.arc(tx - 3, fl - 23, 4.5, 0, Math.PI * 2); c.arc(tx + 3.5, fl - 20, 4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.18)'; c.beginPath(); c.arc(tx - 3.5, fl - 25, 2, 0, Math.PI * 2); c.fill();
+  }
+  // 벤치
+  for (const fx of [0.19, 0.46, 0.75]) {
+    const bx = x + w * fx;
+    c.fillStyle = '#8b5e3c'; c.fillRect(bx - 7, fl - 6, 14, 1.6); c.fillRect(bx - 7, fl - 10, 14, 1.3);
+    c.fillStyle = '#4e5561'; c.fillRect(bx - 6, fl - 4.4, 1, 4.4); c.fillRect(bx + 5, fl - 4.4, 1, 4.4); c.fillRect(bx - 6.5, fl - 10, 0.9, 4);
+    c.fillRect(bx + 5.6, fl - 10, 0.9, 4);
+  }
+  // 망원경(오른쪽 끝)
+  const tx = x + w - CW * 0.9;
+  c.strokeStyle = '#3e4652'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(tx, fl - 9); c.lineTo(tx - 3.5, fl); c.moveTo(tx, fl - 9); c.lineTo(tx + 3.5, fl); c.moveTo(tx, fl - 9); c.lineTo(tx, fl); c.stroke();
+  c.save(); c.translate(tx, fl - 10); c.rotate(-0.55);
+  c.fillStyle = '#5b6b80'; rr(c, -6, -1.8, 12, 3.6, 1.2); c.fill();
+  c.fillStyle = '#c8d3df'; c.fillRect(5, -2.2, 1.6, 4.4);
+  c.restore();
+  // 정원 조명
+  for (const fx of [0.13, 0.38, 0.53, 0.82]) {
+    const lx = x + w * fx;
+    c.fillStyle = '#4a515c'; c.fillRect(lx - 0.5, fl - 15, 1, 15);
+    if (lampsOn) {
+      const g = c.createRadialGradient(lx, fl - 15.5, 0.5, lx, fl - 15.5, 13);
+      g.addColorStop(0, `rgba(255,226,150,${0.7 * night})`); g.addColorStop(1, 'rgba(255,226,150,0)');
+      c.fillStyle = g; c.fillRect(lx - 13, fl - 28.5, 26, 26);
+    }
+    c.fillStyle = lampsOn ? '#fff2b8' : '#cfd6dd'; c.beginPath(); c.arc(lx, fl - 15.5, 1.8, 0, Math.PI * 2); c.fill();
+  }
+  drawStoreWalls(c, x, y, w, h, '#9fb4c8');
+  drawStoreSign(c, x, y, w, '하늘정원', '#2e8b57', lit, env);
+}
 
 // 관리 직원은 종류별 제복 색
 function personCloth(p) { return p && p.role === 'staff' && p.svc && CONFIG.SERVICES[p.svc] ? CONFIG.SERVICES[p.svc].uniform : null; }
@@ -3684,7 +4109,7 @@ function drawStressBubble(x, y, p) {
 }
 
 function drawTag(x, y, w, h, text, color) {
-  const tw = Math.min(w - 8, 44);
+  const tw = Math.min(w - 8, Math.max(44, text.length * 9 + 6));
   ctx.fillStyle = color;
   rr(ctx, x + w / 2 - tw / 2, y + h / 2 - 7, tw, 13, 4); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3740,7 +4165,7 @@ function drawFacilityRect(fac, y, h, f, env) {
     drawTag(x, y, w, h, fac.reletAt != null ? (T.store ? '이탈' : '퇴거') : fac.reason ? '공실 !' : '공실',
       fac.reason ? 'rgba(200,50,55,0.9)' : 'rgba(30,38,64,0.85)');
   } else if (T.store && fac.closedUntil != null && G.time < fac.closedUntil) drawTag(x, y, w, h, '휴업', 'rgba(150,110,30,0.92)');
-  else if (T.store && fac.reason) drawTag(x, y, w, h, '길 없음', 'rgba(200,50,55,0.9)');
+  else if (T.store && fac.reason) drawTag(x, y, w, h, T.autoOpen ? '개장 준비 중' : '길 없음', 'rgba(200,50,55,0.9)');
   else if (T.hotel) {
     if (fac.status === 'cleaning') drawTag(x, y, w, h, '청소 중', 'rgba(40,110,170,0.88)');
     else if (fac.status === 'cleanWait') drawTag(x, y, w, h, '청소 대기', 'rgba(70,90,130,0.88)');
@@ -4037,6 +4462,50 @@ function drawPreviewLabel() {
   ctx.fillStyle = '#fff'; ctx.fillText(text, lx, ly + 0.5);
 }
 
+/* 엔딩 불꽃놀이 — 빌딩 꼭대기 위로 쏘는 캔버스 파티클(월드 좌표, 저장하지 않는다) */
+const FW = { until: 0, last: 0, acc: 0, rockets: [], sparks: [] };
+function startFireworks(sec) { FW.until = Math.max(FW.until, performance.now() + sec * 1000); }
+function fireworksTopY() { return -Math.max(buildingHeight(), 1) * FH - FH * 1.7; } // 돔 지붕 위
+function drawFireworks() {
+  const now = performance.now();
+  const on = UI.overlay === 'ending' || now < FW.until;
+  if (!on && !FW.rockets.length && !FW.sparks.length) { FW.last = 0; return; }
+  const dt = FW.last ? Math.min(0.05, (now - FW.last) / 1000) : 0; FW.last = now;
+  const y0 = fireworksTopY();
+  if (on) {
+    FW.acc += dt * CONFIG.FIREWORKS.PER_SEC;
+    while (FW.acc >= 1) {
+      FW.acc -= 1;
+      FW.rockets.push({ x: rand(-2, GW + 2) * CW, y: y0, vy: -rand(150, 220), ty: y0 - rand(50, 230), hue: randInt(0, 359) });
+    }
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = FW.rockets.length - 1; i >= 0; i--) {
+    const r = FW.rockets[i];
+    r.y += r.vy * dt;
+    ctx.fillStyle = `hsla(${r.hue},90%,75%,0.9)`; ctx.fillRect(r.x - 0.8, r.y, 1.6, 7);
+    if (r.y <= r.ty) {
+      FW.rockets.splice(i, 1);
+      const n = randInt(36, 60), sp = rand(45, 95);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + rand(-0.08, 0.08), v = sp * rand(0.6, 1);
+        const life = rand(1.1, 1.9);
+        FW.sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, hue: (r.hue + randInt(-20, 20) + 360) % 360 });
+      }
+    }
+  }
+  for (let i = FW.sparks.length - 1; i >= 0; i--) {
+    const s = FW.sparks[i];
+    s.life -= dt; if (s.life <= 0) { FW.sparks.splice(i, 1); continue; }
+    s.vx *= 1 - 1.2 * dt; s.vy = s.vy * (1 - 1.2 * dt) + 38 * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    const a = s.life / s.max;
+    ctx.fillStyle = `hsla(${s.hue},95%,${55 + 25 * a}%,${a})`;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 1.2 + 1.2 * a, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
 function render(ts) {
   const env = computeEnv();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -4058,6 +4527,7 @@ function render(ts) {
   drawWalkers(view);
   drawWorkers(view);
   drawSirens(view);
+  drawFireworks();
   drawPreview(view, env);
   drawSelection();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -4088,8 +4558,11 @@ function startPinch() {
   const pi = pinchInfo();
   gest = { kind: 'pinch', d0: pi.d, z0: cam.zoom, wm: screenToWorld(pi.mid.x, pi.mid.y) };
 }
+// 파산 결과 화면·엔딩 카드가 떠 있으면 캔버스 조작과 건설을 막는다(승급 카드는 탭하면 닫힌다)
+function inputBlocked() { return !!(G && G.bankrupt) || UI.overlay === 'ending' || UI.overlay === 'bankrupt'; }
 cv.addEventListener('pointerdown', function (e) {
   e.preventDefault();
+  if (inputBlocked()) return;
   try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 무시 */ }
   const pt = evPos(e);
   pointers.set(e.pointerId, pt);
@@ -4169,6 +4642,7 @@ document.addEventListener('touchmove', function (e) {
 }, { passive: false });
 
 function handleTap(sx, sy) {
+  if (inputBlocked()) return;
   const cell = screenToCell(sx, sy);
   if (UI.tool && FT[UI.tool]) { setPreviewRange(cell, cell); return; }
   const fac = facAt(cell.f, cell.c);
@@ -4251,7 +4725,12 @@ function renderTools() {
   };
   for (const key of Object.keys(FT)) {
     const T = FT[key];
-    if (!T.hidden && T.category === UI.category) add(key, T.toolName || T.name, T.priceLabel, T.swatch, T.hint);
+    if (T.hidden || T.category !== UI.category) continue;
+    if (typeUnlocked(key)) { add(key, T.toolName || T.name, T.priceLabel, T.swatch, T.hint); continue; }
+    // 잠긴 시설: 🔒와 흐린 색. 누르면 어느 등급에서 열리는지 알려 준다
+    const b = make('🔒 ' + (T.toolName || T.name), `Lv.${typeRank(key)}`, T.swatch, lockText(key));
+    b.classList.add('locked'); b.dataset.locked = key;
+    b.addEventListener('click', () => toast(`🔒 ${T.name}: ${lockText(key)}`, 'bad'));
   }
   const sep = document.createElement('div'); sep.className = 'toolSep'; box.appendChild(sep);
   add('demolish', '철거', '환불 없음', '#ff5a5f');
@@ -4280,6 +4759,7 @@ function toggleCoverView() {
 }
 function setTool(t) {
   if (UI.tool === t) t = null;
+  if (t && FT[t] && !typeUnlocked(t)) { toast(`🔒 ${FT[t].name}: ${lockText(t)}`, 'bad'); t = null; }
   UI.tool = t; UI.preview = null;
   closeSheet();
   document.querySelectorAll('#tools .tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -4306,7 +4786,7 @@ function updateBuildBar() {
   ok.disabled = !pv.res.ok;
 }
 $('buildOk').addEventListener('click', function () {
-  const pv = UI.preview; if (!pv) return;
+  const pv = UI.preview; if (!pv || inputBlocked()) return;
   pv.res = validatePlacement(pv.typeKey, pv.args);
   if (!pv.res.ok) { updateBuildBar(); toast('지을 수 없습니다: ' + pv.res.reason, 'bad'); return; }
   performBuild(pv.res);
@@ -4441,12 +4921,18 @@ function describeFacility(fac) {
       : floorLabel(fac.floor) + (fac.floor === 0 ? ' (지하 상가)' : '')]);
     const st = storeState(fac);
     let status;
-    if (fac.status === 'occupied') status = st === 'open' ? '영업 중' : st === 'entry' ? '입장 중' : st === 'showing' ? '상영 중 (입장 마감)' : '문 닫음 (영업 시간 아님)';
+    if (T.autoOpen && fac.status === 'occupied' && fac.reason && !outOfService(fac)) status = `개장 준비 중 — 거리에서 갈 수 없음: ${fac.reason}`;
+    else if (fac.status === 'occupied') status = st === 'open' ? '영업 중' : st === 'entry' ? '입장 중' : st === 'showing' ? '상영 중 (입장 마감)' : '문 닫음 (영업 시간 아님)';
     else if (fac.reason) status = `공실 — ${fac.reason}`;
     else if (fac.moveInAt != null) status = '공실 — 입점할 업체를 찾는 중';
     else status = '공실';
-    rows.push(['상태', status]);
-    if (fac.status === 'occupied' && fac.reason) rows.push(['바깥 손님', `오지 않음 — ${fac.reason}`, 'warn']);
+    rows.push(['상태', status, T.autoOpen && fac.reason ? 'warn' : '']);
+    if (fac.status === 'occupied' && fac.reason) rows.push([T.autoOpen ? '관람객' : '바깥 손님', `오지 않음 — ${fac.reason}`, 'warn']);
+    if (T.isObservatory) {
+      rows.push(['관람객', `시간당 ${S.visitorsPerHour}명(주말 ${CONFIG.VISITOR.WEEKEND_MULT.observatory}배) · 입장료 ${fmtMoney(S.spend)} · ${S.stay[0]}~${S.stay[1]}분 머묾`]);
+      const E = G.evalWeek;
+      rows.push(['인증 평가', G.ending.done ? '마천루 인증 완료 ★' : E.started ? `평가 주간 ${E.streak}/${CONFIG.EVAL.DAYS}일 연속 통과 중` : '아직 시작 안 함']);
+    }
     if (fac.closedUntil != null && G.time < fac.closedUntil) rows.push(['위생 문제', `휴업 중 — ${dayIndex(fac.closedUntil) + 1}일차 ${fmtHM(minuteOfDay(fac.closedUntil))}에 다시 엶`, 'warn']);
     if (fac.theftDay === dayIndex(G.time)) rows.push(['도난', `오늘 도난 — 오늘 매출 ${Math.round(INC.THEFT_RATE * 100)}%만 정산`, 'warn']);
     rows.push([S.shows ? '상영 시각' : '영업 시간', storeHoursText(S)]);
@@ -4458,7 +4944,7 @@ function describeFacility(fac) {
     const n = fac.todayCustomers || 0, tm = fac.theftDay === dayIndex(G.time) ? INC.THEFT_RATE : 1;
     rows.push(['오늘 손님·매출', `${n}명 · +${fmtMoney(n * S.spend * tm)} (1인 ${fmtMoney(S.spend)}${tm < 1 ? ', 도난으로 절반' : ''})`]);
     rows.push(['최근 3일 손님', fac.hist && fac.hist.length ? fac.hist.map(v => v + '명').join(' · ') : '아직 없음']);
-    rows.push(['최소 기준', `하루 ${S.minDaily}명 — 못 미치는 날이 ${SL.LEAVE_DAYS}일 이어지면 업체가 나감`]);
+    if (S.minDaily) rows.push(['최소 기준', `하루 ${S.minDaily}명 — 못 미치는 날이 ${SL.LEAVE_DAYS}일 이어지면 업체가 나감`]);
     if (fac.status === 'occupied' && (fac.lowDays || 0) > 0) {
       rows.push(['이탈 경고', fac.lowDays >= SL.WARN_DAYS ? `⚠ 손님 부족 ${fac.lowDays}일째 — 내일 문 닫을 수 있음` : `손님 부족 ${fac.lowDays}일째`, 'warn']);
     }
@@ -4595,7 +5081,12 @@ function updateUI() {
   }
   const m = Math.floor(G.time % 1440);
   setText('clock', `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}${UI.speed === CONFIG.DEV_SPEED ? ' ·16×' : ''}`);
-  setText('pop', '👤 ' + R.personMap.size.toLocaleString('ko-KR'));
+  const tpop = tenantPopulation();
+  if (G.stats && tpop > (G.stats.maxPop || 0)) G.stats.maxPop = tpop;
+  setText('pop', '👤 ' + tpop.toLocaleString('ko-KR'));
+  setText('rankBadge', G.ending && G.ending.done ? CONFIG.CERT_NAME : rankTitle(curRank()));
+  $('rankBadge').classList.toggle('star', !!(G.ending && G.ending.done));
+  if (!$('popPanel').classList.contains('hidden')) renderPopPanel();
   const sp = String(UI.speed);
   if (uiCache.speed !== sp) {
     uiCache.speed = sp;
@@ -4658,9 +5149,14 @@ function openMenu() {
   if (G.lastSettle) info += `<br>지난 정산(${G.lastSettle.day}일차): +${fmtMoney(G.lastSettle.income)} / -${fmtMoney(G.lastSettle.expense)}`;
   info += `<br>오늘 바로 오간 돈: 주차 요금 +${fmtMoney(L.parkFee || 0)} · 외부 청소비 -${fmtMoney(L.extClean || 0)} · 소방·수리비 -${fmtMoney(L.repair || 0)}`;
   info += `<br>바깥 손님 ${R.visitorCount} / ${CONFIG.VISITOR.MAX}명`;
+  if (G.loan > 0) info += `<br>대출 잔액 ${fmtMoney(G.loan)} · 내일 이자 -${fmtMoney(loanInterest())}`;
+  if (G.negDays) info += `<br><b style="color:#ff9d9f">⚠ 마이너스 정산 ${G.negDays}일째 — ${CONFIG.BANK.BANKRUPT_DAYS}일째에 파산</b>`;
   if (G.fires.length) info += `<br><b style="color:#ff9d9f">🔥 진행 중인 화재 ${G.fires.length}곳</b>`;
   info += '</p><p style="font-size:12px;color:#9aa4c0">게임 1시간마다 자동 저장됩니다. Safari는 오래 쓰지 않으면 저장을 지울 수 있으니 가끔 저장 코드를 백업해 두세요.</p>';
   openModal('메뉴', info, [
+    { label: `빌딩 등급 (${G.ending.done ? CONFIG.CERT_NAME : rankTitle(curRank())})`, onClick: openRankPanel },
+    { label: `은행${G.loan > 0 ? ` (대출 ${fmtMoney(G.loan)})` : ''}`, onClick: openBank },
+    { label: '빌딩 기록', onClick: openHistory },
     { label: '어제 정산 내역', onClick: openLedger },
     { label: `사건 기록 (${G.incidentLog.length}건)`, onClick: openIncidentLog },
     { label: `사건·사고: ${G.incidentsOn ? '켜짐' : '꺼짐'}`, cls: G.incidentsOn ? 'on' : '', onClick: () => {
@@ -4724,6 +5220,300 @@ function openIncidentLog() {
   ]);
 }
 
+/* ---------- 입주 인구 패널(상태 막대의 인구 표시를 누르면) ---------- */
+function renderPopPanel() {
+  let res = 0, wrk = 0, inRes = 0, guests = 0, outs = 0, staff = 0, inside = 0;
+  for (const p of R.personMap.values()) {
+    const here = p.state !== 'away' && p.state !== 'gone';
+    if (here) inside++;
+    if (p.role === 'resident') { res++; if (here) inRes++; }
+    else if (p.role === 'worker') { wrk++; if (here) inRes++; }
+    else if (here && p.role === 'guest') guests++;
+    else if (here && p.role === 'staff') staff++;
+    else if (here && roleOf(p).outsider) outs++;
+  }
+  const html = `입주 인구 <b>${(res + wrk).toLocaleString('ko-KR')}</b>명<br>` +
+    `<span style="color:#9aa4c0">주민 ${res} · 사무실 직원 ${wrk}</span><br>` +
+    `지금 빌딩 안 전체 <b>${inside.toLocaleString('ko-KR')}</b>명<br>` +
+    `<span style="color:#9aa4c0">입주자 ${inRes} · 호텔 손님 ${guests}<br>바깥 손님·관람객 ${outs} · 관리 직원 ${staff}</span>`;
+  const el = $('popPanel');
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+function hidePopPanel() { $('popPanel').classList.add('hidden'); }
+$('pop').addEventListener('click', function (e) {
+  e.stopPropagation();
+  const el = $('popPanel');
+  if (el.classList.contains('hidden')) { renderPopPanel(); el.classList.remove('hidden'); } else hidePopPanel();
+});
+document.addEventListener('pointerdown', function (e) {
+  const el = $('popPanel');
+  if (el.classList.contains('hidden')) return;
+  if (e.target.closest && (e.target.closest('#popPanel') || e.target.closest('#pop'))) return;
+  hidePopPanel();
+}, true);
+
+/* ---------- 등급 패널 ---------- */
+function unlockNames(lv) { return rankDef(lv).unlocks.map(k => (FT[k] ? FT[k].name : k)).join(', '); }
+function condText(c) { return `${c.name} ${c.target}${c.unit || ''}${c.cmp === '<=' ? ' 이하' : ' 이상'}`; }
+function condHtml(x) {
+  const c = x.c, frac = c.cmp === '<=' ? (x.ok ? 1 : (x.cur > 0 ? c.target / x.cur : 1)) : (c.target > 0 ? x.cur / c.target : 1);
+  return `<div class="cond${x.ok ? ' ok' : ''}"><span class="cn">${x.ok ? '✅' : '⬜'} ${escHtml(c.name)}</span> ` +
+    `<b>${fmtCondVal(x.cur)}${c.unit || ''}</b> / ${c.target}${c.unit || ''}${c.cmp === '<=' ? ' 이하' : ''}` +
+    `<div class="cbar"><i style="width:${Math.round(clamp(frac, 0, 1) * 100)}%"></i></div></div>`;
+}
+function evalHtml() {
+  const E = G.evalWeek, C = CONFIG.EVAL;
+  if (G.ending.done) return `<p><b>🏆 마천루 인증 완료</b> — ${G.ending.record ? G.ending.record.days + '일차' : ''}</p>`;
+  if (!E.started) {
+    return curRank() >= RANKS.length ? `<p><b>마천루 인증 평가 주간</b><br>${CONFIG.OBSERVATORY.FLOOR}층에 하늘정원 전망대를 지으면 시작됩니다.</p>` : '';
+  }
+  const obs = observatoryStatus();
+  let chips = '';
+  for (const d of E.days.slice(-10)) {
+    const cls = d.paused ? 'z' : d.pass ? 'p' : 'f';
+    chips += `<span class="${cls}">${d.day}일차 ${d.paused ? '⏸ 멈춤' : d.pass ? '✓ 통과' : '✗ 실패'}</span>`;
+  }
+  return `<p style="margin-bottom:2px"><b>마천루 인증 평가 주간 ${E.streak}/${C.DAYS}일</b>${obs.ok ? '' : ` <span style="color:#ff9d9f">— 멈춤: ${escHtml(obs.reason)}</span>`}<br>` +
+    `<span style="font-size:12px;color:#9aa4c0">매일 0시: 그날 입주자 평균 스트레스 ${C.MAX_STRESS} 이하 · 엘리베이터 평균 대기 ${C.MAX_WAIT_MIN}분 이하를 둘 다 지키면 통과. 하나라도 못 지키면 연속 기록이 0이 됩니다.</span></p>` +
+    `<div class="cond"><div class="cbar"><i style="width:${Math.round(clamp(E.streak / C.DAYS, 0, 1) * 100)}%"></i></div></div>` +
+    (chips ? `<div class="chips">${chips}</div>` : '');
+}
+function openRankPanel() {
+  hidePopPanel();
+  const lv = curRank();
+  let html = `<p><b>지금 등급: ${rankTitle(lv)}</b>${G.ending.done ? ' · ' + CONFIG.CERT_NAME : ''}<br>지을 수 있는 층: ${rankFloorText(lv)} · 대출 한도 ${fmtMoney(loanLimit())}</p>`;
+  if (lv < RANKS.length) {
+    const cs = checkConds(lv + 1), n = cs.filter(x => x.ok).length;
+    html += `<p style="margin-bottom:2px"><b>다음 등급: ${rankTitle(lv + 1)}</b> (${n}/${cs.length}) <span style="font-size:12px;color:#9aa4c0">· 매일 0시 정산 때 검사</span></p>`;
+    for (const x of cs) html += condHtml(x);
+    html += `<p>열리는 시설: ${escHtml(unlockNames(lv + 1))}<br>지을 수 있는 층: ${rankFloorText(lv + 1)}</p>`;
+  } else html += '<p>최고 등급입니다.</p>';
+  html += evalHtml();
+  let rows = '';
+  for (let i = 1; i <= RANKS.length; i++) {
+    const D = rankDef(i);
+    const cond = i === 1 ? '시작' : D.conds.map(condText).join(', ');
+    rows += `<tr${i === lv ? ' style="background:#3d3522"' : ''}><td>Lv.${i}<br>${escHtml(D.name)}</td><td style="font-size:12px">${escHtml(cond)}</td>` +
+      `<td style="font-size:12px">${escHtml(unlockNames(i))}<br><span style="color:#9aa4c0">${rankFloorText(i)}</span></td></tr>`;
+  }
+  html += `<table class="ltable log"><thead><tr><th>등급</th><th>조건</th><th>열리는 시설·층</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const btns = [];
+  if (G.ending.done) btns.push({ label: '인증서 보기', cls: 'primary', onClick: () => { closeModal(); playEnding(); } });
+  btns.push({ label: '닫기', onClick: closeModal });
+  openModal('빌딩 등급', html, btns);
+}
+$('rankBadge').addEventListener('click', openRankPanel);
+
+/* ---------- 은행 ---------- */
+function openBank() {
+  const B = CONFIG.BANK, lim = loanLimit(), L = G.loan || 0, room = Math.max(0, lim - L);
+  let html = `<p>대출 잔액 <b>${fmtMoney(L)}</b> / 한도 ${fmtMoney(lim)} (${rankTitle(curRank())})<br>` +
+    `더 빌릴 수 있는 돈 ${fmtMoney(room)} · 지금 자금 ${fmtMoney(G.money)}<br>` +
+    `이자: 매일 0시에 잔액의 ${(B.DAILY_RATE * 100).toFixed(1)}% — 내일 ${fmtMoney(loanInterest())}</p>`;
+  if (G.negDays) html += `<p style="color:#ff9d9f">⚠ 자금이 마이너스인 채로 정산을 맞은 날 ${G.negDays}일 — ${B.BANKRUPT_DAYS}일째에 파산합니다. 0시 정산 때 자금이 0 이상이면 다시 0일이 됩니다.</p>`;
+  html += `<p style="font-size:12px;color:#9aa4c0">${fmtMoney(B.STEP)} 단위로 빌리고 갚습니다. 등급이 오르면 한도가 늘어납니다.</p><p id="mmsg" class="mmsg"></p>`;
+  const msg = (t, good) => { const m = $('mmsg'); if (m) { m.className = 'mmsg' + (good ? ' good' : ''); m.textContent = t; } };
+  const borrow = amt => {
+    const room2 = Math.max(0, loanLimit() - (G.loan || 0));
+    const a = Math.floor(Math.min(amt, room2) / B.STEP) * B.STEP;
+    if (a <= 0) { msg('대출 한도를 다 썼습니다.'); return; }
+    G.loan = (G.loan || 0) + a; G.money += a; updateUI(); saveGame();
+    openBank(); msg(`${fmtMoney(a)}을 빌렸습니다.`, true);
+  };
+  const repay = amt => {
+    const a = Math.floor(Math.min(amt, G.loan || 0, Math.max(0, G.money)) / B.STEP) * B.STEP;
+    if (!(G.loan > 0)) { msg('갚을 대출이 없습니다.'); return; }
+    if (a <= 0) { msg(`자금이 모자랍니다(${fmtMoney(B.STEP)} 단위로 갚습니다).`); return; }
+    G.loan -= a; G.money -= a; updateUI(); saveGame();
+    openBank(); msg(`${fmtMoney(a)}을 갚았습니다.`, true);
+  };
+  openModal('은행', html, [
+    { label: `${fmtMoney(B.STEP)} 빌리기`, cls: 'primary', onClick: () => borrow(B.STEP) },
+    { label: `${fmtMoney(B.STEP * 10)} 빌리기`, cls: 'primary', onClick: () => borrow(B.STEP * 10) },
+    { label: `한도까지 빌리기 (+${fmtMoney(Math.floor(room / B.STEP) * B.STEP)})`, onClick: () => borrow(room) },
+    { label: `${fmtMoney(B.STEP)} 갚기`, onClick: () => repay(B.STEP) },
+    { label: `${fmtMoney(B.STEP * 10)} 갚기`, onClick: () => repay(B.STEP * 10) },
+    { label: '갚을 수 있는 만큼 갚기', onClick: () => repay(G.loan || 0) },
+    { label: '메뉴로', onClick: openMenu },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+
+/* ---------- 빌딩 기록(최근 30일) ---------- */
+function chartSvg(vals, color, zeroLine) {
+  const W = 300, H = 64, P = 5;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (zeroLine) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const X = i => (vals.length < 2 ? W / 2 : P + i * (W - 2 * P) / (vals.length - 1));
+  const Y = v => P + (hi - v) / (hi - lo) * (H - 2 * P);
+  const pts = vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const zl = zeroLine ? `<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#4a5684" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : '';
+  const one = vals.length < 2 ? `<line x1="${P}" x2="${W - P}" y1="${Y(vals[0]).toFixed(1)}" y2="${Y(vals[0]).toFixed(1)}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>` : '';
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${zl}${one}` +
+    `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function openHistory() {
+  const H = G.history || [];
+  let html;
+  if (!H.length) html = '<p>아직 기록이 없습니다. 매일 0시 정산 때 그날의 기록을 남깁니다.</p>';
+  else {
+    html = `<p style="font-size:12px;color:#9aa4c0">최근 ${H.length}일 (${H[0].day}일차~${H[H.length - 1].day}일차)</p>`;
+    const series = [
+      ['pop', '입주 인구', '#ffb347', v => v + '명'], ['stress', '입주자 평균 스트레스', '#ff5d73', v => fmtCondVal(v)],
+      ['wait', '엘리베이터 평균 대기', '#4f8cff', v => fmtCondVal(v) + '분'], ['net', '순수익', '#3ecf7a', v => fmtMoney(v)],
+    ];
+    for (const s of series) {
+      const vals = H.map(e => Number(e[s[0]]) || 0);
+      html += `<div class="chartT"><span>${s[1]}</span><span>최근 ${s[3](vals[vals.length - 1])}</span></div>` + chartSvg(vals, s[2], s[0] === 'net');
+    }
+    let rows = '';
+    for (let i = H.length - 1; i >= 0; i--) {
+      const e = H[i];
+      rows += `<tr><td>${e.day}</td><td class="num">${e.pop}</td><td class="num">${fmtCondVal(e.stress)}</td><td class="num">${fmtCondVal(e.wait)}</td>` +
+        `<td class="num">${e.fire || 0}</td><td class="num ${e.net >= 0 ? 'in' : 'out'}">${e.net >= 0 ? '+' : ''}${fmtMoney(e.net)}</td></tr>`;
+    }
+    html += `<table class="ltable"><thead><tr><th>일차</th><th class="num">입주</th><th class="num">스트레스</th><th class="num">대기(분)</th><th class="num">화재 손상</th><th class="num">순수익</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  openModal('빌딩 기록', html, [
+    { label: '메뉴로', onClick: openMenu },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+
+/* ---------- 화면 가운데 카드(승급·파산·엔딩) — 화면 전체를 덮는다 ---------- */
+function showOverlay(kind, html, buttons, cls) {
+  UI.overlay = kind;
+  const ov = $('overlay'), card = $('ovCard');
+  ov.querySelectorAll('.confetti').forEach(n => n.remove());
+  ov.className = cls || '';
+  card.innerHTML = html + '<div class="btns"></div>';
+  const bx = card.querySelector('.btns');
+  for (const b of buttons || []) {
+    const el = document.createElement('button');
+    el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
+    el.addEventListener('click', b.onClick);
+    bx.appendChild(el);
+  }
+  closeSheet(); hidePopPanel();
+  if (kind !== 'rankup') { UI.preview = null; updateBuildBar(); }
+  card.scrollTop = 0;
+}
+function hideOverlay() {
+  UI.overlay = null;
+  const ov = $('overlay');
+  ov.classList.add('hidden');
+  ov.querySelectorAll('.confetti').forEach(n => n.remove());
+  $('ovCard').innerHTML = '';
+}
+$('overlay').addEventListener('click', function () { if (UI.overlay === 'rankup') hideOverlay(); }); // 승급 카드는 탭하면 닫힌다
+function confetti(n) {
+  const ov = $('overlay'), colors = ['#ffb347', '#3ecf7a', '#4f8cff', '#ff5d73', '#ffd86b', '#c792ea', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('div');
+    d.className = 'confetti';
+    d.style.left = rand(0, 100) + '%';
+    d.style.background = colors[i % colors.length];
+    d.style.setProperty('--dx', Math.round(rand(-120, 120)) + 'px');
+    d.style.animationDuration = rand(2.2, 4.2).toFixed(2) + 's';
+    d.style.animationDelay = rand(0, 0.9).toFixed(2) + 's';
+    if (i % 3 === 0) { d.style.width = '6px'; d.style.height = '6px'; d.style.borderRadius = '50%'; }
+    ov.appendChild(d);
+  }
+}
+function recordRows(rows) {
+  return `<table class="ltable">${rows.map(r => `<tr><td>${escHtml(r[0])}</td><td class="num"><b>${escHtml(r[1])}</b></td></tr>`).join('')}</table>`;
+}
+// 승급 연출: '등급 상승! 이름' 카드, 새로 열린 시설, 종이 조각
+function showRankUp(lv) {
+  renderTools();
+  if (UI.overlay === 'ending' || UI.overlay === 'bankrupt') return;
+  const html = `<p class="big">🎉</p><h2>등급 상승! ${escHtml(rankDef(lv).name)}</h2>` +
+    `<p>Lv.${lv} · 지을 수 있는 층 ${rankFloorText(lv)} · 대출 한도 ${fmtMoney(CONFIG.BANK.LIMITS[lv - 1] || 0)}</p>` +
+    `<p><b>새로 열린 시설</b><br>${escHtml(unlockNames(lv))}</p><p class="tapNote">탭하면 닫힙니다</p>`;
+  showOverlay('rankup', html, [], '');
+  confetti(80);
+}
+function gameRecord(days) {
+  const S = G.stats || {};
+  return { days, maxRank: S.maxRank || 1, maxFloor: S.maxFloor || 0, maxPop: S.maxPop || 0, totalIncome: Number(S.totalIncome) || 0, incidents: S.incidents || 0 };
+}
+function declareBankrupt(d) {
+  noteBuildingStats();
+  G.bankrupt = { day: d + 1, record: gameRecord(d + 1) };
+  setTool(null); // 건설 도구와 미리보기를 끈다
+  saveGame();
+}
+function showBankrupt() {
+  const b = G.bankrupt || {}, r = b.record || gameRecord(dayIndex(G.time) + 1);
+  const html = `<p class="big">💸</p><h2>파산</h2>` +
+    `<p>자금이 마이너스인 채로 ${CONFIG.BANK.BANKRUPT_DAYS}일 동안 정산을 맞아 ${b.day || r.days}일차에 빌딩 운영을 멈췄습니다.</p>` +
+    recordRows([
+      ['운영 일수', r.days + '일'], ['최고 등급', rankTitle(clamp(r.maxRank || 1, 1, RANKS.length))],
+      ['최고 층', r.maxFloor >= 1 ? floorLabel(r.maxFloor) : '-'], ['최대 입주 인구', (r.maxPop || 0).toLocaleString('ko-KR') + '명'],
+      ['총 수입', fmtMoney(r.totalIncome)], ['사건 수', (r.incidents || 0) + '건'],
+    ]);
+  showOverlay('bankrupt', html, [
+    { label: '새 게임', cls: 'danger', onClick: () => { newGame(); toast('새 게임을 시작했습니다'); } },
+    { label: '저장 코드 가져오기', onClick: openImport },
+  ], 'dim');
+}
+// 엔딩: 평가 주간 연속 통과 — 기록을 남기고 불꽃놀이와 인증 카드
+function triggerEnding(days) {
+  const C = CONFIG.EVAL, last = (G.evalWeek.days || []).filter(x => !x.paused).slice(-C.DAYS);
+  const avg = k => (last.length ? round1(last.reduce((a, x) => a + (Number(x[k]) || 0), 0) / last.length) : 0);
+  noteBuildingStats();
+  G.ending = { done: true, acked: false, record: Object.assign(gameRecord(days), { avgStress: avg('stress'), avgWait: avg('wait') }) };
+  saveGame();
+  playEnding();
+}
+function playEnding() {
+  if (!G.ending || !G.ending.done) return;
+  const top = Math.max(buildingHeight(), 1);
+  cam.zoom = clamp(VW / ((GW + 12) * CW), CONFIG.ZOOM_MIN, CONFIG.ZOOM_MAX);
+  cam.x = GW * CW / 2; cam.y = -top * FH - 110;
+  clampCam();
+  startFireworks(CONFIG.FIREWORKS.SECONDS);
+  showEndingCard();
+}
+function endingText() {
+  const r = G.ending.record || gameRecord(dayIndex(G.time) + 1);
+  return [`🏆 마천루 인증 — ${r.days}일차`,
+    `운영 일수 ${r.days}일`, `최대 입주 인구 ${(r.maxPop || 0).toLocaleString('ko-KR')}명`, `총 수입 ${fmtMoney(r.totalIncome)}`,
+    `사건 수 ${r.incidents || 0}건`, `마지막 ${CONFIG.EVAL.DAYS}일 평균 스트레스 ${fmtCondVal(r.avgStress || 0)}`,
+    `마지막 ${CONFIG.EVAL.DAYS}일 엘리베이터 평균 대기 ${fmtCondVal(r.avgWait || 0)}분`].join('\n');
+}
+function showEndingCard() {
+  const r = G.ending.record || gameRecord(dayIndex(G.time) + 1);
+  const html = `<p class="big">🏆</p><h2>마천루 인증</h2>` +
+    `<p>하늘정원 전망대를 연 뒤 ${CONFIG.EVAL.DAYS}일 연속으로 인증 기준을 지켰습니다. 이 빌딩은 이제 도시의 마천루입니다.</p>` +
+    recordRows([
+      ['운영 일수', r.days + '일'], ['최대 입주 인구', (r.maxPop || 0).toLocaleString('ko-KR') + '명'], ['총 수입', fmtMoney(r.totalIncome)],
+      ['사건 수', (r.incidents || 0) + '건'], [`마지막 ${CONFIG.EVAL.DAYS}일 평균 스트레스`, fmtCondVal(r.avgStress || 0)],
+      [`마지막 ${CONFIG.EVAL.DAYS}일 평균 대기`, fmtCondVal(r.avgWait || 0) + '분'],
+    ]) + '<p id="ovMsg" class="mmsg"></p>';
+  showOverlay('ending', html, [
+    { label: '계속 운영하기', cls: 'primary', onClick: () => {
+      G.ending.acked = true;
+      hideOverlay();
+      FW.until = Math.max(FW.until, performance.now() + CONFIG.FIREWORKS.AFTER_CLOSE_SEC * 1000);
+      uiCache.rankBadge = null; updateUI(); saveGame();
+    } },
+    { label: '기록 복사', onClick: () => {
+      copyText(endingText()).then(ok => {
+        const m = $('ovMsg'); if (!m) return;
+        m.className = 'mmsg' + (ok ? ' good' : ''); m.textContent = ok ? '기록을 복사했습니다.' : '복사하지 못했습니다.';
+      });
+    } },
+  ], 'clear');
+}
+// 불러온 뒤·새 게임 뒤: 저장된 상태에 맞춰 카드를 다시 띄우거나 닫는다
+function syncOverlayToState() {
+  hideOverlay();
+  if (G.bankrupt) { showBankrupt(); return; }
+  if (G.ending && G.ending.done && !G.ending.acked) playEnding();
+}
+
 function confirmNewGame() {
   openModal('새 게임', '<p>새 게임을 시작할까요? 지금 빌딩과 자금은 모두 사라집니다.</p>', [
     { label: '새 게임 시작', cls: 'danger', onClick: () => { newGame(); closeModal(); toast('새 게임을 시작했습니다'); } },
@@ -4778,6 +5568,9 @@ function buildSaveData() {
     money: G.money, time: G.time, nextId: G.nextId, lastSettle: G.lastSettle,
     ledger: G.ledger, yesterday: G.yesterday,
     jobs: G.jobs, fires: G.fires, incidentLog: G.incidentLog, incidentsOn: G.incidentsOn, fireAt: G.fireAt, noParkToday: G.noParkToday,
+    // v5: 등급·기록·대출·파산·평가 주간·엔딩
+    rank: G.rank, history: G.history, loan: G.loan, negDays: G.negDays, bankrupt: G.bankrupt,
+    daySample: G.daySample, dayFireDamage: G.dayFireDamage, evalWeek: G.evalWeek, ending: G.ending, stats: G.stats,
     cam: { x: cam.x, y: cam.y, zoom: cam.zoom },
     facilities: Array.from(R.facMap.values()),
     // 바깥 손님은 저장하지 않는다(불러올 때 엘리베이터 목록에서도 빠진다)
@@ -4859,6 +5652,16 @@ function migrateSave(data) {
     data.incidentsOn = true; data.fireAt = null; data.noParkToday = 0;
     v = 4;
   }
+  if (v === 4) {
+    // v4 → v5: 등급(불러온 뒤 지금 빌딩으로 정한다)·날마다 기록·대출·마이너스 일수·파산·평가 주간·엔딩 여부
+    const P = freshProgress();
+    data.rank = null; data.rankFromBuilding = true;
+    data.history = P.history; data.loan = P.loan; data.negDays = P.negDays; data.bankrupt = P.bankrupt;
+    data.daySample = P.daySample; data.dayFireDamage = P.dayFireDamage;
+    data.evalWeek = P.evalWeek; data.ending = P.ending;
+    data.stats = Object.assign(P.stats, { incidents: Array.isArray(data.incidentLog) ? data.incidentLog.length : 0 });
+    v = 5;
+  }
   data.version = v;
   return data;
 }
@@ -4888,6 +5691,7 @@ function loadFromData(raw) {
     ledger: newLedger(), yesterday: data.yesterday && typeof data.yesterday === 'object' ? data.yesterday : null,
     jobs: [], fires: [], incidentLog: [],
     incidentsOn: data.incidentsOn !== false, fireAt: num(data.fireAt), noParkToday: Number(data.noParkToday) || 0,
+    ...loadProgress(data),
   };
   if (data.ledger && typeof data.ledger === 'object') for (const it of LEDGER_ITEMS) G.ledger[it.key] = Number(data.ledger[it.key]) || 0;
   let maxId = 0;
@@ -4923,7 +5727,7 @@ function loadFromData(raw) {
     f.tenants = Array.isArray(f.tenants) ? f.tenants : [];
     f.inside = 0; f.incoming = 0; // 사람을 불러온 뒤 다시 센다
     if (!f.status) f.status = (T.tenancy || T.store || T.hotel) ? 'vacant' : 'none';
-    if (T.store) { if (f.status !== 'occupied') f.status = 'vacant'; initStoreFields(f); }
+    if (T.store) { if (T.autoOpen) { f.status = 'occupied'; f.reletAt = null; } else if (f.status !== 'occupied') f.status = 'vacant'; initStoreFields(f); }
     if (T.hotel) initHotelFields(f);
     if (T.isElevator) {
       delete f.car;
@@ -5089,10 +5893,45 @@ function loadFromData(raw) {
   }
   for (const inc of G.fires) if (inc.mode === 'dept') addSiren('fire', inc.deptAt);
   R.fireZone = fireZoneFloors();
+  // 등급: v4 저장(또는 등급이 없는 저장)은 지금 빌딩으로 Lv.2부터 차례로 검사해 정한다('최근 7일' 조건은 통과로 본다, 연출 없음)
+  if (data.rankFromBuilding || typeof data.rank !== 'number') G.rank = rankFromBuilding();
+  noteBuildingStats();
   if (data.cam && typeof data.cam.zoom === 'number') { cam.x = data.cam.x; cam.y = data.cam.y; cam.zoom = data.cam.zoom; clampCam(); }
   else resetCamera();
   UI.preview = null; closeSheet(); updateBuildBar();
-  uiCache.date = null;
+  if (UI.tool && FT[UI.tool] && !typeUnlocked(UI.tool)) setTool(null);
+  renderTools();
+  uiCache.date = null; uiCache.rankBadge = null;
+  syncOverlayToState();
+}
+// 5단계 필드를 저장에서 읽는다(없거나 이상하면 기본값)
+function loadProgress(data) {
+  const P = freshProgress();
+  const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+  const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  P.rank = clamp(Math.floor(num(data.rank, 1)), 1, RANKS.length);
+  P.history = (Array.isArray(data.history) ? data.history : []).filter(obj).slice(-CONFIG.HISTORY_DAYS)
+    .map(e => ({ day: num(e.day, 0), pop: num(e.pop, 0), stress: num(e.stress, 0), wait: num(e.wait, 0), fire: num(e.fire, 0), net: num(e.net, 0) }));
+  P.loan = Math.max(0, num(data.loan, 0));
+  P.negDays = Math.max(0, Math.floor(num(data.negDays, 0)));
+  if (obj(data.bankrupt)) P.bankrupt = { day: num(data.bankrupt.day, 0), record: obj(data.bankrupt.record) ? data.bankrupt.record : null };
+  if (obj(data.daySample)) P.daySample = { sum: num(data.daySample.sum, 0), n: num(data.daySample.n, 0) };
+  P.dayFireDamage = Math.max(0, num(data.dayFireDamage, 0));
+  if (obj(data.evalWeek)) {
+    const E = data.evalWeek;
+    P.evalWeek = {
+      started: !!E.started, streak: Math.max(0, Math.floor(num(E.streak, 0))),
+      days: (Array.isArray(E.days) ? E.days : []).filter(obj).slice(-CONFIG.EVAL.LOG_DAYS)
+        .map(x => ({ day: num(x.day, 0), stress: num(x.stress, 0), wait: num(x.wait, 0), pass: !!x.pass, paused: !!x.paused, why: x.why ? String(x.why) : undefined })),
+    };
+  }
+  if (obj(data.ending)) P.ending = { done: !!data.ending.done, acked: !!data.ending.acked, record: obj(data.ending.record) ? data.ending.record : null };
+  if (obj(data.stats)) {
+    const S = data.stats;
+    P.stats = { maxRank: clamp(Math.floor(num(S.maxRank, 1)), 1, RANKS.length), maxFloor: num(S.maxFloor, 0), maxPop: num(S.maxPop, 0),
+      totalIncome: num(S.totalIncome, 0), incidents: num(S.incidents, 0) };
+  }
+  return P;
 }
 function newGame() {
   const keepIncidents = G ? G.incidentsOn !== false : true; // 사건·사고 설정은 새 게임에도 이어 간다
@@ -5101,7 +5940,12 @@ function newGame() {
   G.incidentsOn = keepIncidents;
   resetCamera();
   UI.preview = null; closeSheet(); updateBuildBar();
-  uiCache.date = null;
+  if (UI.tool && FT[UI.tool] && !typeUnlocked(UI.tool)) setTool(null);
+  FW.until = 0; FW.rockets = []; FW.sparks = [];
+  renderTools();
+  uiCache.date = null; uiCache.rankBadge = null;
+  syncOverlayToState(); // 파산·엔딩 카드를 닫는다
+  closeModal();
   saveGame();
 }
 document.addEventListener('visibilitychange', function () {
@@ -5122,6 +5966,9 @@ $('title').addEventListener('click', function () {
 function openDevMenu() {
   openModal('개발자 메뉴', '<p>시험용 기능입니다.</p>', [
     { label: '자금 +1억', onClick: () => { G.money += 10000; updateUI(); toast('자금 +1억'); } },
+    { label: '자금 -1억(파산 시험)', cls: 'danger', onClick: () => { G.money -= 10000; updateUI(); toast('자금 -1억 — 0시 정산마다 마이너스 일수가 오릅니다'); } },
+    { label: `등급 한 단계 올리기 (지금 ${rankTitle(curRank())})`, onClick: devRankUp },
+    { label: `평가 주간 하루 통과로 치기 (${G.evalWeek.streak}/${CONFIG.EVAL.DAYS})`, onClick: devEvalPass },
     { label: UI.speed === CONFIG.DEV_SPEED ? '16배속 끄기 (1배)' : '16배속', onClick: () => {
       UI.speed = UI.speed === CONFIG.DEV_SPEED ? 1 : CONFIG.DEV_SPEED; updateUI(); closeModal();
     } },
@@ -5190,6 +6037,27 @@ function devSkipToTime(mod) { // 점심·저녁 일과 시험용
   while (G.time < target && guard++ < 60000) tick(CONFIG.SIM_STEP_MIN);
   updateUI();
   toast(`다음 ${fmtHM(mod)}으로 건너뛰었습니다`);
+}
+function devRankUp() {
+  closeModal();
+  if (curRank() >= RANKS.length) { toast('이미 최고 등급입니다'); return; }
+  G.rank = curRank() + 1;
+  noteBuildingStats();
+  if (UI.preview) { UI.preview.res = validatePlacement(UI.preview.typeKey, UI.preview.args); updateBuildBar(); }
+  showRankUp(G.rank);
+  saveGame();
+}
+// 평가 주간 하루를 통과로 친다(전망대가 없어도 시험할 수 있게 평가 주간을 시작한다)
+function devEvalPass() {
+  closeModal();
+  if (G.ending.done) { toast('이미 마천루 인증을 받았습니다'); return; }
+  const E = G.evalWeek, C = CONFIG.EVAL;
+  E.started = true; E.streak++;
+  E.days.push({ day: dayIndex(G.time) + 1, stress: round1(liveTenantStress()), wait: round1(elevatorWaitAvg()), pass: true, paused: false });
+  if (E.days.length > C.LOG_DAYS) E.days.splice(0, E.days.length - C.LOG_DAYS);
+  saveGame();
+  if (E.streak >= C.DAYS) triggerEnding(dayIndex(G.time) + 1);
+  else toast(`평가 주간 통과 ${E.streak}/${C.DAYS}일 (개발자 메뉴)`, 'good');
 }
 function devResetStress() {
   for (const p of R.personMap.values()) {
