@@ -715,7 +715,7 @@ const PLAN_DEFAULT = {
     {year:2037, save:0, bonus:0, note:'육아휴직 1년 (휴직 급여 연 2,310만 원으로 생활비 충당)'},
   ],
   retire:{expense:4500000, severance:120000000, ret:7, inflation:0, rentAge:60, rent:0, sellAge:60, sellPrice:0, rentPay:2000000, pensionAge:65, pension:3000000, lifeAge:90},
-  exclude:['부동산','퇴직연금'],
+  exclude:['부동산'],
 };
 function planCfg(){
   if(!state.plan || state.plan.v!==PLAN_VER){
@@ -731,6 +731,12 @@ function planCfg(){
   if(!p.sellMig){
     p.sellMig = 1;
     p.retire = Object.assign({}, p.retire, {sellAge:60, rentPay:2000000, rent:0});
+    save();
+  }
+  /* 지금 진행 상황에 퇴직연금도 포함 */
+  if(!p.penIncMig){
+    p.penIncMig = 1;
+    p.exclude = p.exclude.filter(n=>n!=='퇴직연금');
     save();
   }
   p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
@@ -883,7 +889,7 @@ function renderRetire(){
     <div class="row muted"><span>${cur>=target.bal?'<b class="c-good">올해 목표 달성 🎉</b>':`목표까지 <b class="c-mid">${W(target.bal-cur)}</b> 남음`}</span></div>`
     : `<div class="muted">지금 금융자산</div><div class="big">${money(cur)}</div><div class="hint">계획 기간(${p.startYear}~${lastYear(p)}년)이 아니라 비교할 목표가 없어요</div>`}
     <div class="chips">${parts.map(x=>`<button class="chip ${inc(x)?'':'off'}" data-act="planToggle" data-name="${esc(x.name)}"><i class="dot" style="background:${inc(x)?x.color:'#c5cad1'}"></i>${esc(x.name)} ${shortWon(x.amount)}원</button>`).join('')}</div>
-    <div class="hint" style="margin-top:8px">가족 탭의 자산으로 계산해요 · 눌러서 빼거나 넣을 수 있어요 (집·퇴직연금은 빼두는 게 계획과 맞아요)</div>
+    <div class="hint" style="margin-top:8px">가족 탭의 자산으로 계산해요 · 눌러서 빼거나 넣을 수 있어요 (집은 빼두는 게 계획과 맞아요 · 퇴직연금은 포함)</div>
   </div>`;
 
   /* 3. 나이별 자산 그래프 */
