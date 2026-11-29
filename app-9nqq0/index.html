@@ -228,7 +228,7 @@ let state = load();
 function load(){
   try{
     const s = JSON.parse(localStorage.getItem(KEY));
-    if(s && Array.isArray(s.members)){ fixStockColors(s); return s; }
+    if(s && Array.isArray(s.members)){ fixStockColors(s); fixEstate8(s); return s; }
   }catch(e){}
   return { members:[{ id:uid(), name:'나', goalAmount:0, goalDate:'', stocks:[] }], selected:'all' };
 }
@@ -247,6 +247,22 @@ function fixStockColors(s){
     });
     });
   });
+}
+/* 한 번만: 아파트(부동산) 값을 4억7천만 → 8억으로 변경 */
+function fixEstate8(s){
+  if(s.estate8) return;
+  s.estate8 = 1;
+  const OLD = 470000000, NEW = 800000000;
+  let done = false;
+  s.members.forEach(m=>(Array.isArray(m.others)?m.others:[]).forEach(o=>{
+    if(String(o.name||'').trim()==='부동산' && Math.round(o.amount||0)===OLD){ o.amount = NEW; done = true; }
+  }));
+  if(s.plan && s.plan.retire){
+    if(Math.round(s.plan.retire.sellPrice||0)===OLD || !done) s.plan.retire.sellPrice = NEW;
+  } else if(!done){
+    s.pendingSellPrice = NEW;   // 은퇴계획이 아직 없으면 만들 때 적용
+  }
+  try{ localStorage.setItem(KEY, JSON.stringify(s)); }catch(e){}
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
 function uid(){ return Math.random().toString(36).slice(2,9); }
@@ -718,6 +734,7 @@ function planCfg(){
     save();
   }
   p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
+  if(state.pendingSellPrice){ p.retire.sellPrice = state.pendingSellPrice; delete state.pendingSellPrice; save(); }
   return p;
 }
 /* 가족 탭의 '부동산' 합계 */
