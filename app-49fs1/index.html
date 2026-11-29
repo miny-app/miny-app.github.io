@@ -62,7 +62,7 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 #toast{
   position:absolute;top:48px;left:50%;transform:translateX(-50%);max-width:92%;
   background:rgba(15,20,38,.92);color:#fff;font-size:15px;font-weight:700;padding:9px 16px;border-radius:12px;
-  pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;
+  pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;white-space:pre-line;line-height:1.45;
 }
 #toast.show{opacity:1;}
 #toast.good{color:#8ff0b4;}
@@ -87,8 +87,11 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 #sheetBody td{padding:3px 0;vertical-align:top;}
 #sheetBody td:first-child{color:var(--muted);width:30%;padding-right:8px;white-space:nowrap;}
 #sheetBody p{margin:6px 0;}
-.sheetBtns{display:flex;gap:8px;margin-top:8px;}
-.sheetBtns .btn{flex:1;min-height:48px;}
+.sheetBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+.sheetBtns .btn{flex:1 1 40%;min-height:48px;font-size:14px;padding:0 8px;}
+.sbar{height:8px;border-radius:4px;background:#3a4466;overflow:hidden;margin-top:5px;max-width:220px;}
+.sbar i{display:block;height:100%;}
+#sheetBody td.warn{color:#ffb0b2;font-weight:700;}
 .sheetBtns:empty{display:none;}
 
 /* 아래쪽 도구 막대 */
@@ -250,14 +253,62 @@ const CONFIG = {
   WEEKEND: [5, 6],
 
   WALK_CELLS_PER_MIN: 1,   // 걸음 속도
-  ELEVATOR: {
+  ELEVATOR: {              // 일반 엘리베이터
     FLOOR_TIME_MIN: 0.5,   // 층 사이 이동
     DOOR_TIME_MIN: 1,      // 문 열고 닫기
     CAPACITY: 10,
-    BASE_COST: 150,
-    COST_PER_FLOOR: 15,
-    DAILY_COST: 3,
+    BASE_COST: 150,        // 설치비(첫 칸 포함)
+    COST_PER_FLOOR: 15,    // 층당 설치비 · 구간 늘리기 1층 비용
+    CAR_COST: 80,          // 칸 추가 1대
+    DAILY_COST: 3,         // 칸 1대당 하루 운영비
     MIN_FLOORS: 2,
+    MAX_SPAN: 20,          // 운행 구간 최대 층 수(0 = 제한 없음)
+  },
+  EXPRESS: {               // 급행 엘리베이터
+    FLOOR_TIME_MIN: 0.2,
+    DOOR_TIME_MIN: 1,
+    CAPACITY: 20,
+    BASE_COST: 400,
+    COST_PER_FLOOR: 10,
+    CAR_COST: 150,
+    DAILY_COST: 8,
+    MIN_FLOORS: 2,
+    MAX_SPAN: 0,
+  },
+  MAX_CARS_PER_SHAFT: 4,
+  SKY_LOBBY_EVERY: 15,     // 스카이 로비 층 간격(15·30·45층)
+  IDLE_HOME_FROM: 7 * 60 + 30, // 평일 이 시간대에 할 일 없는 칸은 맨 아래층으로
+  IDLE_HOME_TO: 9 * 60 + 30,
+  STAIR: {
+    COST: 30,
+    UP_MIN_PER_FLOOR: 3,
+    DOWN_MIN_PER_FLOOR: 2,
+    MAX_UP_PER_TRIP: 2,    // 한 번 이동에서 계단으로 오를 수 있는 층 수
+    MAX_DOWN_PER_TRIP: 3,
+  },
+  ROUTE: {
+    TRANSFER_PENALTY_MIN: 5, // 갈아탈 때마다 붙는 벌점
+    MAX_RIDES: 4,            // 한 경로에서 엘리베이터를 타는 최대 횟수
+    MAX_WAIT_EST_MIN: 40,    // 기다릴 예상 시간 상한
+    CACHE_REFRESH_MIN: 30,   // 대기 줄 변화를 반영하려고 이 간격마다 경로 캐시를 새로 계산
+  },
+  STRESS: {
+    MAX: 100,
+    WAIT_GRACE_MIN: 3,       // 이만큼은 기다려도 괜찮다
+    WAIT_PER_MIN: 1.5,
+    STAIR_UP_PER_FLOOR: 4,
+    STAIR_DOWN_PER_FLOOR: 2,
+    WALK_FREE_CELLS: 30,
+    WALK_PER_CELL: 0.2,
+    REST_PER_HOUR: 4,        // 방 안·빌딩 밖에서 줄어드는 양
+    UNHAPPY_AT: 70,          // 시설 평균이 이 이상이면 불만 일수 +1
+    WARN_DAYS: 2,
+    EVICT_DAYS: 3,
+    RELET_DAYS: 3,           // 퇴거 뒤 다시 입주할 수 있을 때까지
+    EVICTED_MOVE_IN_RATE: 0.5, // 퇴거한 주거에 새로 들 때 입주금 비율
+    SHOW_DOTS: 40,           // '…' 말풍선
+    SHOW_BANG: 70,           // '!' 말풍선
+    BUBBLE_MIN_ZOOM: 0.6,    // 이보다 축소되면 말풍선을 그리지 않는다
   },
 
   MOVE_IN_DELAY_MIN: [720, 2880], // 입주까지(게임 분) — 1~2일 안
@@ -276,16 +327,23 @@ const CONFIG = {
   TOAST_MS: 2300,
 
   SAVE_KEY: 'app-49fs1:save',
-  SAVE_VERSION: 1,
+  SAVE_VERSION: 2,
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
+const SC = CONFIG.STRESS;
+
+/* 스카이 로비 층: 1층 위로 SKY_LOBBY_EVERY의 배수(최고층 제외) */
+function isSkyLobbyFloor(f) { return f > 1 && f < CONFIG.MAX_FLOOR && f % CONFIG.SKY_LOBBY_EVERY === 0; }
+function skyLobbyFloors() { const a = []; for (let f = 2; f < CONFIG.MAX_FLOOR; f++) if (isSkyLobbyFloor(f)) a.push(f); return a; }
+const SKY_TEXT = skyLobbyFloors().join('·');
 
 /* =====================================================================
  * FACILITY_TYPES — 시설 정의표. 새 시설은 여기에 한 줄 더한다.
- *  placement: 'cells'(1칸 단위, 가로 끌기) | 'block'(고정 폭) | 'shaft'(세로 구간)
+ *  placement: 'cells'(1칸 단위, 가로 끌기) | 'block'(고정 폭) | 'shaft'(세로 구간) | 'stair'(두 층, 아래층 탭)
+ *  spec: 엘리베이터 종류별 수치(CONFIG.ELEVATOR / CONFIG.EXPRESS), express: 정해진 층에만 선다
  *  allowedFloors(f): 놓을 수 있는 층
  *  tenancy: { role, min, max, moveInFee } — 입주자가 있는 시설
- *  dailyIncome / dailyExpense: 매일 0시 정산
+ *  dailyIncome / dailyExpense(또는 dailyExpenseFor(fac)): 매일 0시 정산
  *  spot(fac, slot): 입주자가 방 안에서 머무는 위치(칸 단위 x)
  *  draw(ctx, fac, x, y, w, h, env, lit, floor): 한 층 분량 그리기
  * ===================================================================== */
@@ -293,8 +351,9 @@ const FACILITY_TYPES = {
   lobby: {
     name: '로비', placement: 'cells', width: 1, cost: CONFIG.PRICES.lobby,
     priceLabel: CONFIG.PRICES.lobby + '만/칸', swatch: '#e8dcc0',
-    allowedFloors: f => f === 1, floorRuleText: '로비는 1층 전용',
-    role: '1층 통로 · 위층 받침',
+    allowedFloors: f => f === 1 || isSkyLobbyFloor(f), floorRuleText: `로비는 1층과 스카이 로비(${SKY_TEXT}층)에만`,
+    role: '1층·스카이 로비 통로 · 위층 받침 · 급행과 일반 엘리베이터를 갈아타는 층',
+    hint: `로비: 1층과 스카이 로비(${SKY_TEXT}층)에 깔기 · 스카이 로비에서 급행↔일반 엘리베이터를 갈아탑니다 · 탭하거나 가로로 끌기`,
     draw: drawLobby, isLit: () => true,
   },
   floor: {
@@ -323,13 +382,32 @@ const FACILITY_TYPES = {
     draw: drawCondo,
   },
   elevator: {
-    name: '엘리베이터', placement: 'shaft', width: 2,
+    name: '엘리베이터', placement: 'shaft', width: 2, spec: CONFIG.ELEVATOR,
     costFor: nFloors => CONFIG.ELEVATOR.BASE_COST + CONFIG.ELEVATOR.COST_PER_FLOOR * nFloors,
     priceLabel: CONFIG.ELEVATOR.BASE_COST + '만+' + CONFIG.ELEVATOR.COST_PER_FLOOR + '/층', swatch: '#5b6478',
     allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
-    dailyExpense: CONFIG.ELEVATOR.DAILY_COST,
+    dailyExpenseFor: fac => CONFIG.ELEVATOR.DAILY_COST * carCount(fac),
     isElevator: true, role: '층 사이 이동 · 통로 · 받침',
+    hint: `엘리베이터: 정원 ${CONFIG.ELEVATOR.CAPACITY} · 최대 ${CONFIG.ELEVATOR.MAX_SPAN}개 층 · 탭하거나 위아래로 끌어서 운행 구간 고르기`,
     draw: drawShaft, isLit: () => true, noNightShade: true,
+  },
+  express: {
+    name: '급행 엘리베이터', placement: 'shaft', width: 2, spec: CONFIG.EXPRESS, express: true,
+    costFor: nFloors => CONFIG.EXPRESS.BASE_COST + CONFIG.EXPRESS.COST_PER_FLOOR * nFloors,
+    priceLabel: CONFIG.EXPRESS.BASE_COST + '만+' + CONFIG.EXPRESS.COST_PER_FLOOR + '/층', swatch: '#b0893a',
+    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    dailyExpenseFor: fac => CONFIG.EXPRESS.DAILY_COST * carCount(fac),
+    isElevator: true, role: '급행 · 1층·스카이 로비·구간 양 끝에만 섬 · 통로 · 받침',
+    hint: `급행: 정원 ${CONFIG.EXPRESS.CAPACITY} · 1층·스카이 로비(${SKY_TEXT}층)·구간 맨 아래/위층에만 섭니다 · 위아래로 끌어서 구간 고르기`,
+    draw: drawShaft, isLit: () => true, noNightShade: true,
+  },
+  stair: {
+    name: '계단', placement: 'stair', width: 2, cost: CONFIG.STAIR.COST,
+    priceLabel: CONFIG.STAIR.COST + '만', swatch: '#b9a27e',
+    allowedFloors: f => f >= 1, floorRuleText: '1~' + CONFIG.MAX_FLOOR + '층',
+    isStair: true, role: '두 층을 잇는 계단 · 통로 · 받침',
+    hint: '계단: 아래층을 탭하기 (그 층과 바로 위층을 잇습니다)',
+    draw: drawStair, slab: drawStairSlab, isLit: () => true,
   },
 };
 const FT = FACILITY_TYPES;
@@ -343,11 +421,14 @@ const R = {
   facMap: new Map(),     // id -> 시설
   personMap: new Map(),  // id -> 사람
   active: new Set(),     // 걷는 중인 사람(매 틱 움직임)
-  elevators: new Set(),  // 엘리베이터 시설
+  elevators: new Set(),  // 엘리베이터 시설(일반·급행)
   heap: null,            // 방 안/빌딩 밖 사람의 다음 행동 시각
   maxFloor: 0,
+  nav: null,             // 경로 찾기용 통로 묶음·노드(건설·철거 때 다시 만든다)
+  routeCache: new Map(), // (출발 층·묶음, 도착 층·묶음) → 경로
+  nextCacheFlush: 0,
 };
-const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [] };
+const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false };
 const cam = { x: 0, y: 0, zoom: 1 };
 
 class EventHeap {
@@ -385,7 +466,9 @@ function freshGameState() {
 function resetRuntime() {
   R.grid = new Map(); R.facMap = new Map(); R.personMap = new Map();
   R.active = new Set(); R.elevators = new Set(); R.heap = new EventHeap(); R.maxFloor = 0;
+  R.nav = null; R.routeCache = new Map(); R.nextCacheFlush = 0;
 }
+function invalidateRoutes() { R.nav = null; R.routeCache = new Map(); }
 
 /* 공통 도우미 */
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -406,6 +489,12 @@ function dayIndex(t) { return Math.floor(t / 1440); }           // 0부터
 function weekdayOf(d) { return (CONFIG.START_WEEKDAY + d) % 7; }
 function isWeekend(d) { return CONFIG.WEEKEND.indexOf(weekdayOf(d)) >= 0; }
 function topOf(fac) { return fac.top != null ? fac.top : fac.floor; }
+function specOf(e) { return FT[e.type].spec; }
+function carCount(fac) { return fac.cars && fac.cars.length ? fac.cars.length : 1; }
+function isMorningPeak() {
+  const d = dayIndex(G.time), m = G.time - d * 1440;
+  return !isWeekend(d) && m >= CONFIG.IDLE_HOME_FROM && m <= CONFIG.IDLE_HOME_TO;
+}
 
 /* 격자 */
 function gridRow(f, create) {
@@ -427,6 +516,7 @@ function addFacility(fac) {
   }
   if (FT[fac.type].isElevator) R.elevators.add(fac);
   if (topOf(fac) > R.maxFloor) R.maxFloor = topOf(fac);
+  invalidateRoutes();
 }
 function removeFacility(fac) {
   for (let f = fac.floor; f <= topOf(fac); f++) {
@@ -438,6 +528,7 @@ function removeFacility(fac) {
   R.elevators.delete(fac);
   R.maxFloor = 0;
   for (const f of R.facMap.values()) if (topOf(f) > R.maxFloor) R.maxFloor = topOf(f);
+  invalidateRoutes();
 }
 
 /* =====================================================================
@@ -479,23 +570,34 @@ function validatePlacement(typeKey, args) {
     const x = clamp(args.x, 0, GW - T.width);
     let lo = clamp(Math.min(args.f0, args.f1), CONFIG.MIN_FLOOR, CONFIG.MAX_FLOOR);
     let hi = clamp(Math.max(args.f0, args.f1), CONFIG.MIN_FLOOR, CONFIG.MAX_FLOOR + 1);
-    if (hi - lo + 1 < CONFIG.ELEVATOR.MIN_FLOORS) hi = lo + CONFIG.ELEVATOR.MIN_FLOORS - 1;
+    if (hi - lo + 1 < T.spec.MIN_FLOORS) hi = lo + T.spec.MIN_FLOORS - 1;
     const n = hi - lo + 1;
     res.area = { x, w: T.width, floor: lo, top: hi };
     res.cost = placementCost(T, T.width, n);
     for (let f = lo; f <= hi; f++) if (!floorAllowed(T, f)) return fail('층 제한 · ' + T.floorRuleText);
+    if (T.spec.MAX_SPAN && n > T.spec.MAX_SPAN) return fail(`구간 한도 · 최대 ${T.spec.MAX_SPAN}개 층 (지금 ${n})`);
     for (let f = lo; f <= hi; f++) for (let c = x; c < x + T.width; c++) if (cellAt(f, c)) return fail('겹침');
     for (let c = x; c < x + T.width; c++) if (!supported(lo, c)) return fail('받침 없음');
     res.items.push({ floor: lo, x, w: T.width, top: hi });
+  } else if (T.placement === 'stair') {
+    const f = args.floor, x = clamp(args.x, 0, GW - T.width);
+    res.area = { x, w: T.width, floor: f, top: f + 1 };
+    res.cost = T.cost;
+    if (!floorAllowed(T, f) || !floorAllowed(T, f + 1)) return fail('층 제한 · 계단은 1~' + (CONFIG.MAX_FLOOR - 1) + '층(아래층 기준)');
+    for (let ff = f; ff <= f + 1; ff++) for (let c = x; c < x + T.width; c++) if (cellAt(ff, c)) return fail('겹침');
+    for (let c = x; c < x + T.width; c++) if (!supported(f, c)) return fail('받침 없음');
+    res.items.push({ floor: f, x, w: T.width, top: f + 1 });
   }
   if (G.money < res.cost) return fail('자금 부족');
   res.ok = true;
   return res;
 }
 
+// 칸: target = 이 칸이 향하는 호출 { f: 층, d: 방향, home: 맨 아래층 복귀 여부 }
 function newCar(fac) {
-  return { floor: fac.floor, progress: 0, dir: 0, phase: 'idle', timer: 0, riders: [], waiting: {} };
+  return { floor: fac.floor, progress: 0, dir: 0, phase: 'idle', timer: 0, riders: [], target: null };
 }
+function newWaitStats() { return { n: 0, sum: 0, max: 0 }; }
 function createFacility(typeKey, it) {
   const T = FT[typeKey];
   const fac = {
@@ -503,7 +605,9 @@ function createFacility(typeKey, it) {
     status: T.tenancy ? 'vacant' : 'none', moveInAt: null, reason: null,
     tenants: [], inside: 0, builtAt: G.time,
   };
-  if (T.isElevator) fac.car = newCar(fac);
+  if (T.isElevator) { fac.cars = [newCar(fac)]; fac.waiting = {}; fac.stats = newWaitStats(); }
+  if (T.isStair) fac.usesToday = 0;
+  if (T.tenancy) { fac.unhappyDays = 0; fac.reletAt = null; fac.evicted = false; }
   addFacility(fac);
   return fac;
 }
@@ -526,13 +630,14 @@ function demolishFacility(fac) {
   const T = FT[fac.type];
   // 입주자는 빌딩을 떠난다
   for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
-  // 엘리베이터 안팎의 사람은 빌딩 밖으로
+  // 엘리베이터 모든 칸의 탑승자와 모든 층의 대기자, 계단 위의 사람은 빌딩 밖으로
   let ejected = [];
-  if (fac.car) {
-    ejected = fac.car.riders.slice();
-    for (const k in fac.car.waiting) ejected = ejected.concat(fac.car.waiting[k]);
-    fac.car.riders = []; fac.car.waiting = {};
+  if (T.isElevator) {
+    for (const c of fac.cars) { ejected = ejected.concat(c.riders); c.riders = []; c.target = null; }
+    for (const k in fac.waiting) ejected = ejected.concat(fac.waiting[k]);
+    fac.waiting = {};
   }
+  if (T.isStair) for (const p of R.active) if (p.state === 'climbing' && climbStairId(p) === fac.id) ejected.push(p.id);
   removeFacility(fac);
   for (const id of ejected) { const p = R.personMap.get(id); if (p) sendOutside(p); }
   // 걷는 중에 철거된 칸 위에 있던 사람은 다음 틱에 길을 다시 찾거나 밖으로 나간다
@@ -540,11 +645,107 @@ function demolishFacility(fac) {
   toast(`${T.name} 철거`);
 }
 
+/* 칸 추가·빼기 */
+function carAddCheck(e) {
+  const S = specOf(e);
+  if (e.cars.length >= CONFIG.MAX_CARS_PER_SHAFT) return { ok: false, reason: `최대 ${CONFIG.MAX_CARS_PER_SHAFT}대`, cost: S.CAR_COST };
+  if (G.money < S.CAR_COST) return { ok: false, reason: '자금 부족', cost: S.CAR_COST };
+  return { ok: true, cost: S.CAR_COST };
+}
+function removableCarIndex(e) {
+  if (e.cars.length <= 1) return -1;
+  for (let i = e.cars.length - 1; i >= 0; i--) if (!e.cars[i].riders.length) return i;
+  return -1;
+}
+function addCar(id) {
+  const e = R.facMap.get(id); if (!e || !FT[e.type].isElevator) return;
+  const chk = carAddCheck(e);
+  if (!chk.ok) { toast('칸을 더할 수 없습니다: ' + chk.reason, 'bad'); return; }
+  e.cars.push(newCar(e));
+  G.money -= chk.cost;
+  invalidateRoutes();
+  toast(`${FT[e.type].name} 칸 추가 · ${e.cars.length}대 (-${fmtMoney(chk.cost)})`);
+}
+function removeCar(id) {
+  const e = R.facMap.get(id); if (!e || !FT[e.type].isElevator) return;
+  if (e.cars.length <= 1) { toast('마지막 한 대는 뺄 수 없습니다', 'bad'); return; }
+  const i = removableCarIndex(e);
+  if (i < 0) { toast('모든 칸에 사람이 타고 있어 뺄 수 없습니다', 'bad'); return; }
+  e.cars.splice(i, 1);
+  invalidateRoutes();
+  toast(`${FT[e.type].name} 칸 빼기 · ${e.cars.length}대`);
+}
+
+/* 운행 구간 1층 늘리기 — 그 칸에 있던 로비·바닥 칸은 승강로로 바뀐다 */
+function shaftExtendCheck(e, dir) {
+  const T = FT[e.type], S = T.spec, cost = S.COST_PER_FLOOR;
+  const nf = dir > 0 ? topOf(e) + 1 : e.floor - 1;
+  if (!floorAllowed(T, nf)) return { ok: false, reason: '층 제한', cost, nf };
+  const span = topOf(e) - e.floor + 2;
+  if (S.MAX_SPAN && span > S.MAX_SPAN) return { ok: false, reason: `구간 한도 (최대 ${S.MAX_SPAN}개 층)`, cost, nf };
+  for (let c = e.x; c < e.x + e.w; c++) {
+    const o = facAt(nf, c);
+    if (o && FT[o.type].placement !== 'cells') return { ok: false, reason: '겹침', cost, nf };
+  }
+  if (dir < 0) for (let c = e.x; c < e.x + e.w; c++) if (!supported(nf, c)) return { ok: false, reason: '받침 없음', cost, nf };
+  if (G.money < cost) return { ok: false, reason: '자금 부족', cost, nf };
+  return { ok: true, cost, nf };
+}
+function extendShaft(id, dir) {
+  const e = R.facMap.get(id); if (!e || !FT[e.type].isElevator) return;
+  const chk = shaftExtendCheck(e, dir);
+  if (!chk.ok) { toast('늘릴 수 없습니다: ' + chk.reason, 'bad'); return; }
+  const nf = chk.nf;
+  for (let c = e.x; c < e.x + e.w; c++) { const o = facAt(nf, c); if (o) removeFacility(o); }
+  if (dir > 0) e.top = nf; else e.floor = nf;
+  const row = gridRow(nf, true);
+  for (let c = e.x; c < e.x + e.w; c++) row[c] = e.id;
+  if (nf > R.maxFloor) R.maxFloor = nf;
+  G.money -= chk.cost;
+  invalidateRoutes();
+  fixStopsAfterChange(e);
+  updateVacancies();
+  toast(`${FT[e.type].name} ${dir > 0 ? '위로' : '아래로'} 1층 늘리기 · ${e.floor}~${topOf(e)}층 (-${fmtMoney(chk.cost)})`);
+}
+// 급행은 구간 끝이 바뀌면 서는 층이 바뀐다. 더는 서지 않는 층의 대기자와 그 층에 내리려던 탑승자를 정리한다.
+function fixStopsAfterChange(e) {
+  for (const k of Object.keys(e.waiting)) {
+    const f = Number(k);
+    if (stopsAt(e, f)) continue;
+    const ids = e.waiting[k]; delete e.waiting[k];
+    for (const id of ids) {
+      const p = R.personMap.get(id); if (!p) continue;
+      commitWait(p);
+      p.state = 'walking'; p.floor = f; p.x = shaftCenter(e);
+      reroute(p);
+    }
+  }
+  for (const c of e.cars) {
+    if (c.target && !stopsAt(e, c.target.f)) c.target = null;
+    for (const id of c.riders) {
+      const p = R.personMap.get(id); if (!p || !p.route) continue;
+      const s = p.route[p.seg];
+      if (!s || s.t !== 'ride' || stopsAt(e, s.to)) continue;
+      const d = Math.sign(s.to - c.floor) || 1;
+      const nt = nearestStop(e, s.to, d);
+      p.route = p.route.slice();
+      p.route[p.seg] = { t: 'ride', e: e.id, from: s.from, to: nt, reroute: true }; // 내리면 길을 다시 찾는다
+    }
+  }
+}
+function nearestStop(e, f, d) {
+  for (let k = f; k >= e.floor && k <= topOf(e); k += d) if (stopsAt(e, k)) return k;
+  for (let k = f; k >= e.floor && k <= topOf(e); k -= d) if (stopsAt(e, k)) return k;
+  return e.floor;
+}
+
 /* =====================================================================
- * 경로 찾기 — findRoute(출발, 도착) → { ok, segs:[{t:'walk',f,x} | {t:'ride',e,from,to}], reason }
- *  이번 단계: 같은 층은 걷기, 다른 층은 두 층을 모두 지나는 엘리베이터 하나로 바로 간다.
- *  (다음 단계에서 환승·계단을 다루는 버전으로 바꾼다)
+ * 경로 찾기 — findRoute(출발, 도착, 남은 계단 한도) →
+ *   { ok, segs:[{t:'walk',f,x} | {t:'ride',e,from,to} | {t:'stair',s,from,to}], reason }
+ *  층마다 이어진 통로 칸 묶음으로 나누고, '엘리베이터가 서는 층'과 '계단 양 끝'을 노드로 한 다익스트라.
+ *  비용 = 걷는 시간 + 기다릴 예상 시간 + 타는 시간 + 갈아탈 때마다 벌점.
  * ===================================================================== */
+const ROUTE_REASON = { NO_ELEV: '엘리베이터가 닿지 않음', CUT: '통로가 끊김', NO_TRANSFER: '갈아타는 길이 없음' };
 function walkable(f, c) {
   // 1층은 땅 높이라서 거리와 빈 땅도 걸어갈 수 있다
   if (f === 1) return c >= -CONFIG.STREET_CELLS && c < GW + CONFIG.STREET_CELLS;
@@ -557,34 +758,149 @@ function walkClear(f, xa, xb) {
   return true;
 }
 function serves(e, f) { return f >= e.floor && f <= topOf(e); }
+// 이 엘리베이터가 f층에 서는가? 급행은 1층·스카이 로비·구간 양 끝에서만 선다
+function stopsAt(e, f) {
+  if (!serves(e, f)) return false;
+  if (!FT[e.type].express) return true;
+  return f === 1 || isSkyLobbyFloor(f) || f === e.floor || f === topOf(e);
+}
+function stopFloors(e) { const a = []; for (let f = e.floor; f <= topOf(e); f++) if (stopsAt(e, f)) a.push(f); return a; }
 function shaftCenter(e) { return e.x + e.w / 2; }
+function stairEndX(st, f) { return f === st.floor ? st.x + 0.3 : st.x + st.w - 0.3; } // 아래층은 왼쪽 끝, 위층은 오른쪽 끝
 function streetX(side) { return side < 0 ? -CONFIG.STREET_CELLS + 0.5 : GW + CONFIG.STREET_CELLS - 0.5; }
 function streetEntry() { return { floor: 1, x: -1.5 }; }
 
-function findRoute(from, to) {
-  if (from.floor === to.floor) {
-    if (walkClear(from.floor, from.x, to.x)) return { ok: true, segs: [{ t: 'walk', f: to.floor, x: to.x }] };
-    return { ok: false, reason: '통로가 끊김' };
+/* 통로 묶음과 노드 */
+function segIdAt(nav, f, x) {
+  if (f === 1) return (x >= -CONFIG.STREET_CELLS && x < GW + CONFIG.STREET_CELLS) ? 0 : -1;
+  const row = nav.segRows.get(f); if (!row) return -1;
+  const c = Math.floor(x); if (c < 0 || c >= GW) return -1;
+  return row[c];
+}
+function buildNav() {
+  const nav = { segs: [{ f: 1, nodes: [] }], segRows: new Map(), nodes: [], elevStops: new Map(), floorHasNode: new Set() };
+  for (const [f, row] of R.grid) {
+    if (f === 1) continue;            // 1층은 거리까지 한 묶음
+    const ids = new Int32Array(GW).fill(-1); let cur = -1;
+    for (let c = 0; c < GW; c++) {
+      if (!row[c]) { cur = -1; continue; }
+      if (cur < 0) { cur = nav.segs.length; nav.segs.push({ f, nodes: [] }); }
+      ids[c] = cur;
+    }
+    nav.segRows.set(f, ids);
   }
-  let best = null, bestCost = Infinity, anyElevator = false;
-  for (const e of R.elevators) {
-    if (!serves(e, from.floor) || !serves(e, to.floor)) continue;
-    anyElevator = true;
-    const cx = shaftCenter(e);
-    if (!walkClear(from.floor, from.x, cx) || !walkClear(to.floor, cx, to.x)) continue;
-    const cost = Math.abs(from.x - cx) + Math.abs(cx - to.x) + Math.abs(to.floor - from.floor) * CONFIG.ELEVATOR.FLOOR_TIME_MIN + 2;
-    if (cost < bestCost) { bestCost = cost; best = e; }
-  }
-  if (!best) return { ok: false, reason: anyElevator ? '통로가 끊김' : '엘리베이터가 닿지 않음' };
-  const cx = shaftCenter(best);
-  return {
-    ok: true,
-    segs: [
-      { t: 'walk', f: from.floor, x: cx },
-      { t: 'ride', e: best.id, from: from.floor, to: to.floor },
-      { t: 'walk', f: to.floor, x: to.x },
-    ],
+  const addNode = (kind, f, x, ref) => {
+    const seg = segIdAt(nav, f, x); if (seg < 0) return -1;
+    const idx = nav.nodes.length;
+    nav.nodes.push({ kind, f, x, ref, seg, other: -1 });
+    nav.segs[seg].nodes.push(idx);
+    nav.floorHasNode.add(f);
+    return idx;
   };
+  for (const e of R.elevators) {
+    const list = [];
+    for (const f of stopFloors(e)) { const i = addNode('e', f, shaftCenter(e), e.id); if (i >= 0) list.push(i); }
+    nav.elevStops.set(e.id, list);
+  }
+  for (const st of R.facMap.values()) {
+    if (!FT[st.type].isStair) continue;
+    const lo = addNode('s', st.floor, stairEndX(st, st.floor), st.id);
+    const hi = addNode('s', st.floor + 1, stairEndX(st, st.floor + 1), st.id);
+    if (lo >= 0 && hi >= 0) { nav.nodes[lo].other = hi; nav.nodes[hi].other = lo; }
+  }
+  return nav;
+}
+function getNav() { if (!R.nav) R.nav = buildNav(); return R.nav; }
+
+// 기다릴 예상 시간: 왕복 시간을 칸 수로 나누고, 대기 줄이 길면 더한다
+function waitEstimate(e, f) {
+  const S = specOf(e), cars = Math.max(1, e.cars.length);
+  const span = topOf(e) - e.floor;
+  const cycle = 2 * span * S.FLOOR_TIME_MIN + 4 * S.DOOR_TIME_MIN;
+  const q = e.waiting[f] ? e.waiting[f].length : 0;
+  return Math.min(cycle / (2 * cars) + (q / (S.CAPACITY * cars)) * cycle, CONFIG.ROUTE.MAX_WAIT_EST_MIN);
+}
+function rideTime(e, f1, f2) { const S = specOf(e); return Math.abs(f2 - f1) * S.FLOOR_TIME_MIN + S.DOOR_TIME_MIN; }
+
+function computeRoute(nav, from, fs, ts, to, upLeft, downLeft) {
+  const segF = nav.segs[fs], segT = nav.segs[ts];
+  if (from.floor === to.floor && !segT.nodes.length) return { ok: false, reason: ROUTE_REASON.CUT };
+  if (!nav.floorHasNode.has(to.floor)) return { ok: false, reason: ROUTE_REASON.NO_ELEV };
+  if (!segT.nodes.length) return { ok: false, reason: ROUTE_REASON.CUT };
+  if (!nav.floorHasNode.has(from.floor)) return { ok: false, reason: ROUTE_REASON.NO_ELEV };
+  if (!segF.nodes.length) return { ok: false, reason: ROUTE_REASON.CUT };
+
+  const RC = CONFIG.ROUTE, ST = CONFIG.STAIR, MR = RC.MAX_RIDES, NR = MR + 1;
+  const U = upLeft + 1, D = downLeft + 1, K = NR * U * D;
+  const nodes = nav.nodes, N = nodes.length;
+  const dist = new Float64Array(N * K).fill(Infinity);
+  const prev = new Int32Array(N * K).fill(-1);
+  const how = new Uint8Array(N * K);   // 1 걷기 · 2 타기 · 3 계단
+  const heap = new EventHeap();
+  const keyOf = (n, r, u, d) => ((n * NR + r) * U + u) * D + d;
+  const walkCost = dx => Math.abs(dx) / CONFIG.WALK_CELLS_PER_MIN;
+  for (const n of segF.nodes) {
+    const k = keyOf(n, 0, 0, 0), c = walkCost(nodes[n].x - from.x);
+    if (c < dist[k]) { dist[k] = c; how[k] = 1; heap.push(c, k); }
+  }
+  let best = Infinity, bestKey = -1;
+  while (heap.size()) {
+    const top = heap.pop(); const k = top.id, at = top.at;
+    if (at > dist[k]) continue;
+    if (at >= best) break;
+    let t = k; const d = t % D; t = (t - d) / D; const u = t % U; t = (t - u) / U; const r = t % NR; const n = (t - r) / NR;
+    const node = nodes[n];
+    if (node.seg === ts) { const tot = at + walkCost(to.x - node.x); if (tot < best) { best = tot; bestKey = k; } }
+    const relax = (m, r2, u2, d2, cost, h) => {
+      const k2 = keyOf(m, r2, u2, d2), nc = at + cost;
+      if (nc < dist[k2]) { dist[k2] = nc; prev[k2] = k; how[k2] = h; heap.push(nc, k2); }
+    };
+    if (how[k] !== 1) for (const m of nav.segs[node.seg].nodes) if (m !== n) relax(m, r, u, d, walkCost(nodes[m].x - node.x), 1);
+    if (node.kind === 'e' && r < MR) {
+      const e = R.facMap.get(node.ref);
+      if (e) {
+        const w = waitEstimate(e, node.f) + (r > 0 ? RC.TRANSFER_PENALTY_MIN : 0);
+        for (const m of nav.elevStops.get(node.ref) || []) if (m !== n) relax(m, r + 1, u, d, w + rideTime(e, node.f, nodes[m].f), 2);
+      }
+    } else if (node.kind === 's' && node.other >= 0) {
+      const m = node.other, df = nodes[m].f - node.f;
+      if (df > 0 && u < upLeft) relax(m, r, u + 1, d, ST.UP_MIN_PER_FLOOR, 3);
+      else if (df < 0 && d < downLeft) relax(m, r, u, d + 1, ST.DOWN_MIN_PER_FLOOR, 3);
+    }
+  }
+  if (bestKey < 0) return { ok: false, reason: ROUTE_REASON.NO_TRANSFER };
+  const chain = [];
+  for (let k = bestKey; k >= 0; k = prev[k]) chain.push(k);
+  chain.reverse();
+  const nodeOfKey = k => Math.floor(k / (NR * U * D));
+  const segs = [];
+  for (let i = 0; i < chain.length; i++) {
+    const k = chain[i], nd = nodes[nodeOfKey(k)], h = how[k];
+    if (h === 1) segs.push({ t: 'walk', f: nd.f, x: nd.x });
+    else {
+      const pv = nodes[nodeOfKey(chain[i - 1])];
+      if (h === 2) segs.push({ t: 'ride', e: nd.ref, from: pv.f, to: nd.f });
+      else segs.push({ t: 'stair', s: nd.ref, from: pv.f, to: nd.f });
+    }
+  }
+  return { ok: true, segs };
+}
+
+// opts: { upLeft, downLeft } — 이번 이동에서 남은 계단 한도(생략하면 최대)
+function findRoute(from, to, opts) {
+  const nav = getNav();
+  const fs = segIdAt(nav, from.floor, from.x), ts = segIdAt(nav, to.floor, to.x);
+  if (fs < 0 || ts < 0) return { ok: false, reason: ROUTE_REASON.CUT };
+  const lastWalk = { t: 'walk', f: to.floor, x: to.x };
+  if (fs === ts) return { ok: true, segs: [lastWalk] };
+  const ST = CONFIG.STAIR;
+  const upLeft = clamp(opts && opts.upLeft != null ? opts.upLeft : ST.MAX_UP_PER_TRIP, 0, ST.MAX_UP_PER_TRIP);
+  const downLeft = clamp(opts && opts.downLeft != null ? opts.downLeft : ST.MAX_DOWN_PER_TRIP, 0, ST.MAX_DOWN_PER_TRIP);
+  const key = `${from.floor}:${fs}>${to.floor}:${ts}/${upLeft}${downLeft}`;
+  let c = R.routeCache.get(key);
+  if (!c) { c = computeRoute(nav, from, fs, ts, to, upLeft, downLeft); R.routeCache.set(key, c); }
+  if (!c.ok) return { ok: false, reason: c.reason };
+  return { ok: true, segs: c.segs.concat([lastWalk]) };
 }
 
 /* =====================================================================
@@ -643,6 +959,8 @@ function createPerson(role, fac, slot) {
     id: G.nextId++, role, home: fac.id, slot, color: randInt(0, 999),
     state: 'away', floor: 1, x: streetX(-1), nextAt: 0, returnAt: G.time + rand(5, 90),
     route: null, seg: 0, goal: null, walkPhase: Math.random() * 6, dirX: 1,
+    stress: 0, restSince: G.time, waitSince: null, stressFrom: null,
+    tripWalk: 0, tripUp: 0, tripDown: 0, stairT: 0,
   };
   R.personMap.set(p.id, p);
   fac.tenants.push(p.id);
@@ -661,9 +979,33 @@ function processEvents() {
   }
 }
 
+/* 스트레스 — 방 안·빌딩 밖에서 줄어드는 양과 엘리베이터를 기다리며 쌓이는 양은
+ * 매 틱 계산하지 않고, 상태가 바뀔 때 한 번에 반영한다(curStress는 반영 전 값까지 포함한 현재 값). */
+function curStress(p) {
+  let s = p.stress || 0;
+  if ((p.state === 'inside' || p.state === 'away') && p.restSince != null) {
+    s -= Math.max(0, G.time - p.restSince) / 60 * SC.REST_PER_HOUR;
+  } else if (p.state === 'waiting' && p.waitSince != null) {
+    let from = p.waitSince + SC.WAIT_GRACE_MIN;
+    if (p.stressFrom != null && p.stressFrom > from) from = p.stressFrom;
+    s += Math.max(0, G.time - from) * SC.WAIT_PER_MIN;
+  }
+  return clamp(s, 0, SC.MAX);
+}
+function addStress(p, v) { p.stress = clamp((p.stress || 0) + v, 0, SC.MAX); }
+function commitRest(p) { p.stress = curStress(p); p.restSince = G.time; }
+function commitWait(p) { if (p.state === 'waiting') { p.stress = curStress(p); p.stressFrom = null; } }
+function facStress(fac) {
+  if (!fac.tenants || !fac.tenants.length) return 0;
+  let sum = 0, n = 0;
+  for (const id of fac.tenants) { const p = R.personMap.get(id); if (p) { sum += curStress(p); n++; } }
+  return n ? sum / n : 0;
+}
+
 function personAct(p) {
   const role = PERSON_ROLES[p.role]; const fac = R.facMap.get(p.home); const now = G.time;
   if (!fac) { removePerson(p); return; }
+  commitRest(p); // 머문 시간만큼 스트레스를 한 번에 줄인다
   const side = Math.random() < 0.5 ? -1 : 1;
   if (p.state === 'away') {           // 거리 → 집/사무실
     const sx = streetX(side);
@@ -685,6 +1027,7 @@ function personAct(p) {
 
 function beginRoute(p, segs, goal) {
   p.route = segs; p.seg = 0; p.goal = goal;
+  p.tripWalk = 0; p.tripUp = 0; p.tripDown = 0; // 새 이동의 걷기·계단 집계
   startSegment(p);
 }
 function startSegment(p) {
@@ -693,16 +1036,30 @@ function startSegment(p) {
   if (s.t === 'walk') { p.state = 'walking'; p.floor = s.f; R.active.add(p); return; }
   if (s.t === 'ride') {
     const e = R.facMap.get(s.e);
-    if (!e || !e.car || !serves(e, s.from) || !serves(e, s.to) || p.floor !== s.from) { reroute(p); return; }
+    if (!e || !FT[e.type].isElevator || !stopsAt(e, s.from) || !stopsAt(e, s.to) || s.from === s.to || p.floor !== s.from) { p.state = 'walking'; reroute(p); return; }
+    detachFromElevators(p); // 한 사람은 대기 줄이나 탑승자 목록 한 곳에만
     R.active.delete(p);
-    p.state = 'waiting'; p.waitSince = G.time;
-    (e.car.waiting[s.from] || (e.car.waiting[s.from] = [])).push(p.id);
+    p.state = 'waiting'; p.waitSince = G.time; p.stressFrom = null; p.x = shaftCenter(e);
+    (e.waiting[s.from] || (e.waiting[s.from] = [])).push(p.id);
+    return;
   }
+  if (s.t === 'stair') {
+    const st = R.facMap.get(s.s);
+    const okStair = st && FT[st.type].isStair && Math.abs(s.to - s.from) === 1 &&
+      Math.min(s.from, s.to) === st.floor && p.floor === s.from;
+    if (!okStair) { p.state = 'walking'; reroute(p); return; }
+    p.state = 'climbing'; p.stairT = 0; p.x = stairEndX(st, s.from); R.active.add(p);
+    st.usesToday = (st.usesToday || 0) + 1;
+    if (s.to > s.from) p.tripUp = (p.tripUp || 0) + 1; else p.tripDown = (p.tripDown || 0) + 1;
+    return;
+  }
+  p.state = 'walking'; reroute(p);
 }
 function arrive(p) {
   R.active.delete(p);
   const goal = p.goal; p.route = null; p.seg = 0; p.goal = null;
   const role = PERSON_ROLES[p.role];
+  p.restSince = G.time;
   if (goal && goal.kind === 'home') {
     const fac = R.facMap.get(p.home);
     if (!fac) { removePerson(p); return; }
@@ -715,7 +1072,10 @@ function arrive(p) {
 }
 function reroute(p) {
   if (!p.goal) { sendOutside(p); return; }
-  const r = findRoute({ floor: p.floor, x: p.x }, p.goal);
+  const ST = CONFIG.STAIR;
+  const r = findRoute({ floor: p.floor, x: p.x }, p.goal, {
+    upLeft: ST.MAX_UP_PER_TRIP - (p.tripUp || 0), downLeft: ST.MAX_DOWN_PER_TRIP - (p.tripDown || 0),
+  });
   if (!r.ok) { sendOutside(p); return; }
   p.route = r.segs; p.seg = 0;
   startSegment(p);
@@ -728,18 +1088,36 @@ function stepWalker(p, dt) {
   if (Math.abs(dx) <= len) { nx = s.x; done = true; } else nx = p.x + Math.sign(dx) * len;
   if (!walkable(p.floor, Math.floor(nx))) { reroute(p); return; } // 발밑이나 앞이 철거됨
   if (dx !== 0) p.dirX = Math.sign(dx);
+  // 한 번 이동에서 일정 칸을 넘게 걸으면 스트레스
+  const before = p.tripWalk || 0; p.tripWalk = before + Math.abs(nx - p.x);
+  const over = p.tripWalk - Math.max(before, SC.WALK_FREE_CELLS);
+  if (over > 0) addStress(p, over * SC.WALK_PER_CELL);
   p.x = nx;
   p.walkPhase = (p.walkPhase + dt * 9) % (Math.PI * 2);
   if (done) { p.seg++; startSegment(p); }
 }
+function climbStairId(p) { const s = p.route && p.route[p.seg]; return s && s.t === 'stair' ? s.s : 0; }
+function stepClimber(p, dt) {
+  const s = p.route && p.route[p.seg];
+  const st = s && s.t === 'stair' ? R.facMap.get(s.s) : null;
+  if (!st) { sendOutside(p); return; } // 계단이 철거됨
+  const up = s.to > s.from;
+  p.stairT += dt / (up ? CONFIG.STAIR.UP_MIN_PER_FLOOR : CONFIG.STAIR.DOWN_MIN_PER_FLOOR);
+  p.walkPhase = (p.walkPhase + dt * 6) % (Math.PI * 2);
+  p.dirX = up ? 1 : -1;
+  if (p.stairT < 1) return;
+  p.stairT = 0; p.floor = s.to; p.x = stairEndX(st, s.to);
+  addStress(p, up ? SC.STAIR_UP_PER_FLOOR : SC.STAIR_DOWN_PER_FLOOR);
+  p.seg++; startSegment(p);
+}
 function detachFromElevators(p) {
   if (p.state !== 'waiting' && p.state !== 'riding') return;
+  commitWait(p);
   for (const e of R.elevators) {
-    const c = e.car;
-    let i = c.riders.indexOf(p.id); if (i >= 0) c.riders.splice(i, 1);
-    for (const k in c.waiting) {
-      const q = c.waiting[k]; i = q.indexOf(p.id);
-      if (i >= 0) { q.splice(i, 1); if (!q.length) delete c.waiting[k]; }
+    for (const c of e.cars) { const i = c.riders.indexOf(p.id); if (i >= 0) c.riders.splice(i, 1); }
+    for (const k in e.waiting) {
+      const q = e.waiting[k]; const i = q.indexOf(p.id);
+      if (i >= 0) { q.splice(i, 1); if (!q.length) delete e.waiting[k]; }
     }
   }
 }
@@ -748,6 +1126,7 @@ function sendOutside(p) { // 빌딩 밖으로 내보낸다(집은 그대로)
   R.active.delete(p);
   if (p.state === 'inside') { const fac = R.facMap.get(p.home); if (fac) fac.inside = Math.max(0, fac.inside - 1); }
   p.state = 'away'; p.route = null; p.seg = 0; p.goal = null; p.floor = 1; p.x = streetX(-1);
+  p.restSince = G.time; p.stairT = 0;
   p.returnAt = G.time + 60;
   schedule(p, PERSON_ROLES[p.role].planAway(p, G.time));
 }
@@ -764,38 +1143,78 @@ function removePerson(p) { // 빌딩에서 완전히 떠난다
 }
 
 /* =====================================================================
- * 엘리베이터 — 같은 방향 호출을 차례로 처리한다
- *  car.phase: 'idle' | 'move' | 'door'
- *  car.waiting: { 층: [사람 id] }, car.riders: [사람 id]
+ * 엘리베이터 — 승강로 하나에 칸 여러 대
+ *  e.waiting: { 층: [사람 id] } — 층별 대기 줄은 승강로가 갖는다
+ *  e.cars[i]: { floor, progress, dir, phase:'idle'|'move'|'door', timer, riders:[사람 id], target }
+ *  배차: 움직이는 칸은 지나는 층의 같은 방향 대기자를 태운다.
+ *        멈춘 칸은 다른 칸이 이미 향하는 호출(층·방향)을 건너뛰고 가장 가까운 호출을 맡는다.
+ *        평일 아침(IDLE_HOME_FROM~TO)에 할 일 없는 칸은 맨 아래층으로 돌아간다.
  * ===================================================================== */
 function riderTarget(p) { const s = p.route && p.route[p.seg]; return s ? s.to : p.floor; }
 function waiterDir(p, f) { return Math.sign(riderTarget(p) - f); }
-function hasRequestsBeyond(e, f, d) {
-  if (!d) return false;
-  const c = e.car;
-  for (const id of c.riders) { const p = R.personMap.get(id); if (p && (riderTarget(p) - f) * d > 0) return true; }
-  for (const k in c.waiting) if (c.waiting[k].length && (Number(k) - f) * d > 0) return true;
-  return false;
-}
+function waitingAt(e, f) { const q = e.waiting[f]; return !!(q && q.length); }
 function hasWaiterDir(e, f, d) {
-  const q = e.car.waiting[f]; if (!q) return false;
+  const q = e.waiting[f]; if (!q || !d) return false;
   for (const id of q) { const p = R.personMap.get(id); if (p && waiterDir(p, f) === d) return true; }
   return false;
 }
-function hasRiderFor(e, f) {
-  for (const id of e.car.riders) { const p = R.personMap.get(id); if (p && riderTarget(p) === f) return true; }
+function hasCall(e, f, d) { return d ? hasWaiterDir(e, f, d) : waitingAt(e, f); }
+function hasRiderFor(c, f) {
+  for (const id of c.riders) { const p = R.personMap.get(id); if (p && riderTarget(p) === f) return true; }
   return false;
 }
-function nearestRequestFloor(e, f) {
+// 이 칸이 d 방향으로 더 가야 할 일(내릴 사람이나 맡은 호출)이 있는가
+function carHasWorkBeyond(e, c, f, d) {
+  if (!d) return false;
+  for (const id of c.riders) { const p = R.personMap.get(id); if (p && (riderTarget(p) - f) * d > 0) return true; }
+  if (c.target && (c.target.f - f) * d > 0) return true;
+  return false;
+}
+// 다른 칸이 향하지 않는 호출 가운데 가장 가까운 것
+function pickCall(e, c, f) {
   let best = null, bd = Infinity;
-  const c = e.car;
-  for (const k in c.waiting) if (c.waiting[k].length) { const d = Math.abs(Number(k) - f); if (d < bd) { bd = d; best = Number(k); } }
-  for (const id of c.riders) { const p = R.personMap.get(id); if (p) { const t = riderTarget(p); const d = Math.abs(t - f); if (d < bd) { bd = d; best = t; } } }
+  for (const k in e.waiting) {
+    const q = e.waiting[k]; if (!q.length) continue;
+    const kf = Number(k); if (kf === f || !stopsAt(e, kf)) continue;
+    let up = false, dn = false;
+    for (const id of q) { const p = R.personMap.get(id); if (!p) continue; const d = waiterDir(p, kf); if (d > 0) up = true; else if (d < 0) dn = true; }
+    for (const d of [1, -1]) {
+      if ((d > 0 && !up) || (d < 0 && !dn)) continue;
+      let claimed = false;
+      for (const o of e.cars) {
+        if (o === c) continue;
+        if (o.target && !o.target.home && o.target.f === kf && o.target.d === d) { claimed = true; break; }
+        if (o.phase === 'door' && o.floor === kf && (o.dir === d || o.dir === 0)) { claimed = true; break; }
+      }
+      if (claimed) continue;
+      const dist = Math.abs(kf - f);
+      if (dist < bd) { bd = dist; best = { f: kf, d, home: false }; }
+    }
+  }
   return best;
 }
-function openDoors(e, f) {
-  const c = e.car; const CAP = CONFIG.ELEVATOR.CAPACITY;
-  c.phase = 'door'; c.timer = CONFIG.ELEVATOR.DOOR_TIME_MIN; c.progress = 0;
+function chooseDir(e, c, f) {
+  const up = carHasWorkBeyond(e, c, f, 1), dn = carHasWorkBeyond(e, c, f, -1);
+  if (c.dir > 0 && up) return 1;
+  if (c.dir < 0 && dn) return -1;
+  if (up) return 1;
+  if (dn) return -1;
+  if (c.riders.length) return 0;
+  const call = pickCall(e, c, f);
+  if (call) { c.target = call; return Math.sign(call.f - f); }
+  if (isMorningPeak() && f > e.floor) { c.target = { f: e.floor, d: 0, home: true }; return -1; }
+  return 0;
+}
+function boardStats(e, p) {
+  const w = Math.max(0, G.time - (p.waitSince != null ? p.waitSince : G.time));
+  const st = e.stats || (e.stats = newWaitStats());
+  st.n++; st.sum += w; if (w > st.max) st.max = w;
+}
+function openDoors(e, c, f) {
+  const S = specOf(e);
+  if (!stopsAt(e, f)) { c.phase = 'idle'; return; } // 급행이 서지 않는 층에서는 문을 열지 않는다
+  c.phase = 'door'; c.timer = S.DOOR_TIME_MIN; c.progress = 0;
+  if (c.target && c.target.f === f) c.target = null;
   // 내리기
   const leaving = [], remain = [];
   for (const id of c.riders) {
@@ -803,30 +1222,38 @@ function openDoors(e, f) {
     if (riderTarget(p) === f) leaving.push(p); else remain.push(id);
   }
   c.riders = remain;
-  for (const p of leaving) { p.floor = f; p.x = shaftCenter(e); p.seg++; startSegment(p); }
-  // 방향 다시 정하기
-  if (!hasRequestsBeyond(e, f, c.dir) && !hasWaiterDir(e, f, c.dir)) {
-    if (hasWaiterDir(e, f, -c.dir) || hasRequestsBeyond(e, f, -c.dir)) c.dir = -c.dir;
+  for (const p of leaving) {
+    const s = p.route && p.route[p.seg];
+    p.floor = f; p.x = shaftCenter(e);
+    if (s && s.reroute) { p.state = 'walking'; reroute(p); }
+    else { p.seg++; startSegment(p); }
   }
-  // 태우기(정원까지)
-  const q = c.waiting[f];
+  // 방향 다시 정하기
+  if (c.riders.length) {
+    if (!c.dir || !carHasWorkBeyond(e, c, f, c.dir)) c.dir = carHasWorkBeyond(e, c, f, 1) ? 1 : carHasWorkBeyond(e, c, f, -1) ? -1 : 0;
+  } else if (!(c.dir && hasWaiterDir(e, f, c.dir))) {
+    c.dir = c.dir && hasWaiterDir(e, f, -c.dir) ? -c.dir : 0;
+  }
+  // 태우기(정원까지) — 대기 줄에서 빼고 이 칸의 탑승자 목록에 넣는다
+  const q = e.waiting[f];
   if (q) {
     const left = [], lost = [];
     for (const id of q) {
       const p = R.personMap.get(id); if (!p) continue;
       const d = waiterDir(p, f);
       if (d === 0) { lost.push(p); continue; } // 경로가 어긋난 사람은 길을 다시 찾는다
-      if ((c.dir === 0 || d === c.dir) && c.riders.length < CAP) {
+      if ((c.dir === 0 || d === c.dir) && c.riders.length < S.CAPACITY) {
         if (c.dir === 0) c.dir = d;
+        commitWait(p); boardStats(e, p);
         c.riders.push(id); p.state = 'riding'; p.floor = f;
       } else left.push(id);
     }
-    if (left.length) c.waiting[f] = left; else delete c.waiting[f];
-    for (const p of lost) { p.state = 'walking'; reroute(p); }
+    if (left.length) e.waiting[f] = left; else delete e.waiting[f];
+    for (const p of lost) { commitWait(p); p.state = 'walking'; reroute(p); }
   }
 }
-function stepElevator(e, dt) {
-  const c = e.car; const CAP = CONFIG.ELEVATOR.CAPACITY;
+function stepCar(e, c, dt) {
+  const S = specOf(e), CAP = S.CAPACITY;
   if (c.phase === 'door') {
     c.timer -= dt;
     if (c.timer > 0) return;
@@ -834,46 +1261,51 @@ function stepElevator(e, dt) {
   }
   if (c.phase === 'idle') {
     const f = c.floor;
-    if (c.dir !== 0 && !hasRequestsBeyond(e, f, c.dir) && !(hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)) {
-      c.dir = (hasRequestsBeyond(e, f, -c.dir) || hasWaiterDir(e, f, -c.dir)) ? -c.dir : 0;
-    }
-    if (c.dir === 0) {
-      const q = c.waiting[f];
-      if (q && q.length) { const p = R.personMap.get(q[0]); c.dir = (p && waiterDir(p, f)) || 1; }
-      else {
-        const nf = nearestRequestFloor(e, f);
-        if (nf === null) return;               // 할 일 없음
-        if (nf === f) { openDoors(e, f); return; } // 이 층에 내릴 사람
-        c.dir = Math.sign(nf - f);
+    if (c.target && !c.target.home && !hasCall(e, c.target.f, c.target.d)) c.target = null; // 호출이 사라짐
+    if (c.target && c.target.home && c.target.f === f) c.target = null;
+    if (stopsAt(e, f)) {
+      if (hasRiderFor(c, f)) { openDoors(e, c, f); return; }
+      if (c.riders.length < CAP && waitingAt(e, f)) {
+        if (!c.riders.length) { c.target = null; c.dir = 0; openDoors(e, c, f); return; }
+        if (hasWaiterDir(e, f, c.dir)) { openDoors(e, c, f); return; }
       }
     }
-    if (hasRiderFor(e, f) || (hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)) { openDoors(e, f); return; }
-    if (!hasRequestsBeyond(e, f, c.dir)) {
-      c.dir = hasRequestsBeyond(e, f, -c.dir) ? -c.dir : 0;
-      if (!c.dir) return;
-    }
-    if ((c.dir > 0 && f >= topOf(e)) || (c.dir < 0 && f <= e.floor)) { c.dir = 0; return; }
-    c.phase = 'move'; c.progress = 0;
+    const d = chooseDir(e, c, f);
+    if (!d || (d > 0 && f >= topOf(e)) || (d < 0 && f <= e.floor)) { c.dir = 0; if (d) c.target = null; return; }
+    c.dir = d; c.phase = 'move'; c.progress = 0;
   }
   if (c.phase === 'move') {
-    c.progress += dt / CONFIG.ELEVATOR.FLOOR_TIME_MIN;
+    c.progress += dt / S.FLOOR_TIME_MIN;
     if (c.progress < 1) return;
     c.progress -= 1;
-    c.floor = clamp(c.floor + c.dir, e.floor, topOf(e));
-    const f = c.floor;
-    const ahead = hasRequestsBeyond(e, f, c.dir);
-    const stop = hasRiderFor(e, f)
-      || (hasWaiterDir(e, f, c.dir) && c.riders.length < CAP)
-      || (!ahead && c.waiting[f] && c.waiting[f].length && c.riders.length < CAP);
-    if (stop) { openDoors(e, f); return; }
-    if (!ahead || f >= topOf(e) || f <= e.floor) { c.phase = 'idle'; c.progress = 0; }
+    const nf = c.floor + c.dir;
+    if (nf < e.floor || nf > topOf(e)) { c.phase = 'idle'; c.dir = 0; c.progress = 0; return; }
+    c.floor = nf;
+    const f = nf, room = c.riders.length < CAP;
+    if (c.target && !c.target.home && !hasCall(e, c.target.f, c.target.d)) c.target = null;
+    if (c.target && c.target.home && c.target.f === f) c.target = null;
+    if (stopsAt(e, f)) {
+      const ahead = carHasWorkBeyond(e, c, f, c.dir);
+      const stop = hasRiderFor(c, f)
+        || (c.target && c.target.f === f)
+        || (room && hasWaiterDir(e, f, c.dir))
+        || (room && !ahead && waitingAt(e, f));
+      if (stop) { openDoors(e, c, f); return; }
+    }
+    if (!carHasWorkBeyond(e, c, f, c.dir) || f >= topOf(e) || f <= e.floor) { c.phase = 'idle'; c.progress = 0; }
   }
 }
-function carPosition(e) {
-  const c = e.car;
+function stepElevator(e, dt) { for (const c of e.cars) stepCar(e, c, dt); }
+function carPosition(e, c) {
   return c.phase === 'move' ? c.floor + c.dir * Math.min(c.progress, 1) : c.floor;
 }
-function waitingCount(e) { let n = 0; for (const k in e.car.waiting) n += e.car.waiting[k].length; return n; }
+function waitingCount(e) { let n = 0; for (const k in e.waiting) n += e.waiting[k].length; return n; }
+function ridersCount(e) { let n = 0; for (const c of e.cars) n += c.riders.length; return n; }
+function longestWaitNow(e) {
+  let m = 0;
+  for (const k in e.waiting) for (const id of e.waiting[k]) { const p = R.personMap.get(id); if (p && p.waitSince != null) m = Math.max(m, G.time - p.waitSince); }
+  return m;
+}
 
 /* =====================================================================
  * 시간과 경제
@@ -881,8 +1313,9 @@ function waitingCount(e) { let n = 0; for (const k in e.car.waiting) n += e.car.
 function tick(dt) {
   const prevDay = dayIndex(G.time), prevHour = Math.floor(G.time / 60);
   G.time += dt;
+  if (G.time >= R.nextCacheFlush) { R.routeCache = new Map(); R.nextCacheFlush = G.time + CONFIG.ROUTE.CACHE_REFRESH_MIN; }
   processEvents();
-  for (const p of R.active) stepWalker(p, dt);
+  for (const p of R.active) { if (p.state === 'climbing') stepClimber(p, dt); else stepWalker(p, dt); }
   for (const e of R.elevators) stepElevator(e, dt);
   if (G.time >= G.nextVacancyCheck) { G.nextVacancyCheck = G.time + CONFIG.VACANCY_CHECK_MIN; updateVacancies(); }
   if (dayIndex(G.time) !== prevDay) settleDay(prevDay);
@@ -895,22 +1328,50 @@ function dailyTotals() {
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
     if (T.dailyIncome && fac.status === 'occupied') income += T.dailyIncome;
-    if (T.dailyExpense) expense += T.dailyExpense;
+    expense += facDailyExpense(fac);
   }
   return { income, expense };
 }
+function facDailyExpense(fac) { const T = FT[fac.type]; return T.dailyExpenseFor ? T.dailyExpenseFor(fac) : (T.dailyExpense || 0); }
 function settleDay(d) {
   const t = dailyTotals();
   G.money += t.income - t.expense;
   G.lastSettle = { day: d + 1, income: t.income, expense: t.expense };
   const net = t.income - t.expense;
-  toast(`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`, net >= 0 ? 'good' : 'bad');
+  const notes = [];
+  // 불만 일수와 퇴거
+  for (const fac of R.facMap.values()) {
+    const T = FT[fac.type];
+    if (T.isElevator) fac.stats = newWaitStats();
+    if (T.isStair) fac.usesToday = 0;
+    if (!T.tenancy || fac.status !== 'occupied') continue;
+    if (facStress(fac) >= SC.UNHAPPY_AT) fac.unhappyDays = (fac.unhappyDays || 0) + 1; else fac.unhappyDays = 0;
+    if (fac.unhappyDays >= SC.EVICT_DAYS) { evictFacility(fac); notes.push(`${fac.floor}층 ${T.name} 퇴거 — ${SC.RELET_DAYS}일 뒤 재임대`); }
+    else if (fac.unhappyDays === SC.WARN_DAYS) notes.push(`⚠ ${fac.floor}층 ${T.name} 불만 — 내일 퇴거할 수 있음`);
+  }
+  const lines = [`${d + 1}일차 정산 ${net >= 0 ? '+' : ''}${fmtMoney(net)}`];
+  const MAXN = 4;
+  for (let i = 0; i < notes.length && i < MAXN; i++) lines.push(notes[i]);
+  if (notes.length > MAXN) lines.push(`외 ${notes.length - MAXN}곳`);
+  toast(lines.join('\n'), notes.length || net < 0 ? 'bad' : 'good', notes.length ? 6000 : 0);
 }
+function evictFacility(fac) {
+  for (const id of fac.tenants.slice()) { const p = R.personMap.get(id); if (p) removePerson(p); }
+  fac.tenants = []; fac.inside = 0;
+  fac.status = 'vacant'; fac.moveInAt = null; fac.unhappyDays = 0;
+  fac.reletAt = G.time + SC.RELET_DAYS * 1440; fac.evicted = true;
+  fac.reason = reletReason(fac);
+}
+function reletReason(fac) { return `퇴거 후 재임대 대기(${Math.max(1, Math.ceil((fac.reletAt - G.time) / 1440))}일)`; }
 
 function updateVacancies() {
   for (const fac of R.facMap.values()) {
     const T = FT[fac.type];
     if (!T.tenancy || fac.status !== 'vacant') continue;
+    if (fac.reletAt != null) {
+      if (G.time < fac.reletAt) { fac.reason = reletReason(fac); fac.moveInAt = null; continue; }
+      fac.reletAt = null;
+    }
     const r = findRoute(streetEntry(), { floor: fac.floor, x: fac.x + fac.w / 2 });
     if (!r.ok) { fac.reason = r.reason; fac.moveInAt = null; continue; }
     fac.reason = null;
@@ -923,8 +1384,10 @@ function moveIn(fac) {
   fac.status = 'occupied'; fac.moveInAt = null; fac.reason = null;
   const n = randInt(tn.min, tn.max);
   for (let i = 0; i < n; i++) createPerson(tn.role, fac, i);
-  if (tn.moveInFee) G.money += tn.moveInFee;
-  toast(`${fac.floor}층 ${T.name} 입주${tn.moveInFee ? ' (+' + fmtMoney(tn.moveInFee) + ')' : ''}`, 'good');
+  const fee = tn.moveInFee ? Math.round(tn.moveInFee * (fac.evicted ? SC.EVICTED_MOVE_IN_RATE : 1)) : 0;
+  if (fee) G.money += fee;
+  fac.evicted = false; fac.unhappyDays = 0;
+  toast(`${fac.floor}층 ${T.name} 입주${fee ? ' (+' + fmtMoney(fee) + ')' : ''}`, 'good');
 }
 
 /* =====================================================================
@@ -1230,15 +1693,48 @@ function drawCondo(c, fac, x, y, w, h, env, lit) {
   c.fillStyle = '#d9c2aa'; c.fillRect(x, y, 1.5, h); c.fillRect(x + w - 1.5, y, 1.5, h);
 }
 function drawShaft(c, fac, x, y, w, h, env, lit, f) {
-  c.fillStyle = '#232733'; c.fillRect(x, y, w, h);
-  c.fillStyle = '#353b4b'; c.fillRect(x + 3, y, 2, h); c.fillRect(x + w - 5, y, 2, h);
-  c.strokeStyle = 'rgba(200,210,230,0.28)'; c.lineWidth = 1;
+  const ex = !!FT[fac.type].express;
+  c.fillStyle = ex ? '#2b2530' : '#232733'; c.fillRect(x, y, w, h);
+  c.fillStyle = ex ? '#4a3f3a' : '#353b4b'; c.fillRect(x + 3, y, 2, h); c.fillRect(x + w - 5, y, 2, h);
+  const stop = stopsAt(fac, f);
+  c.strokeStyle = stop ? 'rgba(200,210,230,0.28)' : 'rgba(200,210,230,0.1)'; c.lineWidth = 1;
   c.strokeRect(x + 5.5, y + 5.5, w - 11, h - 8.5);
-  if (fac.car) {
-    const q = fac.car.waiting[f];
+  if (ex && stop) { // 급행이 서는 층 표시
+    c.fillStyle = '#e8b54a';
+    c.fillRect(x + 1, y + 6, 2, h - 12);
+    c.beginPath(); c.moveTo(x + w - 1, y + 4); c.lineTo(x + w - 6, y + 4); c.lineTo(x + w - 1, y + 9); c.closePath(); c.fill();
+  }
+  if (stop) {
+    const q = fac.waiting && fac.waiting[f];
     c.fillStyle = q && q.length ? '#ffb347' : '#556070';
     c.beginPath(); c.arc(x + w / 2, y + 3.5, 1.6, 0, Math.PI * 2); c.fill();
   }
+}
+function drawStair(c, fac, x, y, w, h, env, lit, f) {
+  c.fillStyle = '#e4dccb'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#d2c7b0'; c.fillRect(x, y, 1.5, h); c.fillRect(x + w - 1.5, y, 1.5, h);
+  if (f === fac.floor) {
+    // 아래층 바닥 왼쪽에서 위층 바닥 오른쪽까지 이어지는 계단
+    const n = 8, sw = w / n, base = y + h - 2.5, rise = (h - 2.5) / n;
+    c.fillStyle = '#9b7b57';
+    c.beginPath(); c.moveTo(x, base);
+    for (let i = 0; i < n; i++) { c.lineTo(x + i * sw, base - (i + 1) * rise); c.lineTo(x + (i + 1) * sw, base - (i + 1) * rise); }
+    c.lineTo(x + w, base); c.closePath(); c.fill();
+    c.fillStyle = '#b8966b';
+    for (let i = 0; i < n; i++) c.fillRect(x + i * sw, base - (i + 1) * rise, sw, 1.2);
+    c.strokeStyle = '#6d5a44'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(x + 1, base - 9); c.lineTo(x + w - 9, y + 0.5); c.stroke(); // 손잡이
+  } else {
+    c.strokeStyle = '#6d5a44'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(x + w * 0.55, y + h - 11); c.lineTo(x + w - 1, y + h - 11); c.stroke();
+    c.fillStyle = '#6d5a44'; c.fillRect(x + w * 0.55, y + h - 11, 1, 8.5);
+  }
+}
+// 계단 위층의 바닥 슬래브는 계단이 올라오는 왼쪽을 비운다
+function drawStairSlab(c, fac, x, y, w, h, f) {
+  c.fillStyle = '#4a505c';
+  if (f === fac.floor) c.fillRect(x, y + h - 2.5, w, 2.5);
+  else c.fillRect(x + w * 0.78, y + h - 2.5, w * 0.22, 2.5);
 }
 
 function drawPerson(c, x, y, ci, phase, walking) {
@@ -1255,6 +1751,19 @@ function drawPerson(c, x, y, ci, phase, walking) {
   c.fillStyle = HAIR[(ci >> 1) % HAIR.length];
   c.beginPath(); c.arc(x, by - 13.5, 2.75, Math.PI, 0); c.fill();
 }
+// 머리 위 스트레스 말풍선: 40 이상 노란 '…', 70 이상 빨간 '!'
+function drawStressBubble(x, y, p) {
+  if (cam.zoom < SC.BUBBLE_MIN_ZOOM) return;
+  const s = curStress(p);
+  if (s < SC.SHOW_DOTS) return;
+  const red = s >= SC.SHOW_BANG;
+  const bx = x + 1.5, by = y - 25;
+  ctx.fillStyle = red ? '#e5383b' : '#ffd23f';
+  rr(ctx, bx, by, 8.5, 6.5, 2.5); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(bx + 1.5, by + 6); ctx.lineTo(bx + 4, by + 6); ctx.lineTo(bx + 1, by + 8.5); ctx.closePath(); ctx.fill();
+  if (red) { ctx.fillStyle = '#fff'; ctx.fillRect(bx + 3.7, by + 1.1, 1.2, 2.9); ctx.fillRect(bx + 3.7, by + 4.6, 1.2, 1); }
+  else { ctx.fillStyle = '#5a4500'; for (let i = 0; i < 3; i++) ctx.fillRect(bx + 1.6 + i * 2, by + 3, 1.1, 1.1); }
+}
 
 function drawFacilityFloor(fac, f, env) {
   const T = FT[fac.type];
@@ -1264,21 +1773,26 @@ function drawFacilityFloor(fac, f, env) {
   if (T.tenancy) {
     for (const id of fac.tenants) {
       const p = R.personMap.get(id);
-      if (p && p.state === 'inside') drawPerson(ctx, homeSpot(p, fac) * CW, y + h - 2.5, p.color, 0, false);
+      if (p && p.state === 'inside') {
+        const px = homeSpot(p, fac) * CW;
+        drawPerson(ctx, px, y + h - 2.5, p.color, 0, false);
+        drawStressBubble(px, y + h - 2.5, p);
+      }
     }
   }
   if (env.dark > 0.01 && !T.noNightShade) {
     ctx.fillStyle = lit ? `rgba(255,190,110,${0.1 * env.dark})` : `rgba(6,10,28,${0.55 * env.dark})`;
     ctx.fillRect(x, y, w, h);
   }
-  ctx.fillStyle = '#4a505c'; ctx.fillRect(x, y + h - 2.5, w, 2.5); // 층 바닥 슬래브
+  if (T.slab) T.slab(ctx, fac, x, y, w, h, f);
+  else { ctx.fillStyle = '#4a505c'; ctx.fillRect(x, y + h - 2.5, w, 2.5); } // 층 바닥 슬래브
   if (T.tenancy && fac.status === 'vacant') {
     ctx.fillStyle = 'rgba(235,238,245,0.35)'; ctx.fillRect(x, y, w, h - 2.5);
     const tw = Math.min(w - 8, 44);
     ctx.fillStyle = fac.reason ? 'rgba(200,50,55,0.9)' : 'rgba(30,38,64,0.85)';
     rr(ctx, x + w / 2 - tw / 2, y + h / 2 - 7, tw, 13, 4); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(fac.reason ? '공실 !' : '공실', x + w / 2, y + h / 2 - 0.5);
+    ctx.fillText(fac.reletAt != null ? '퇴거' : fac.reason ? '공실 !' : '공실', x + w / 2, y + h / 2 - 0.5);
   }
 }
 function drawFacilities(view, env) {
@@ -1292,39 +1806,47 @@ function drawFacilities(view, env) {
 }
 function drawElevatorCars(view, env) {
   for (const e of R.elevators) {
-    const c = e.car; const pos = carPosition(e);
-    if (pos < view.fMin - 1 || pos > view.fMax + 1) continue;
-    const x = e.x * CW + 4, w = e.w * CW - 8, y = -pos * FH + 4, h = FH - 7;
-    ctx.strokeStyle = '#6a7286'; ctx.lineWidth = 0.8;
-    ctx.beginPath(); ctx.moveTo(x + w / 2, -topOf(e) * FH); ctx.lineTo(x + w / 2, y); ctx.stroke();
-    ctx.fillStyle = '#d8dde6'; rr(ctx, x, y, w, h, 2.5); ctx.fill();
-    ctx.strokeStyle = '#7d8698'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = env.dark > 0.3 ? '#fff0c8' : '#f4f6f9'; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-    const n = c.riders.length;
-    const show = Math.min(n, 6);
-    for (let i = 0; i < show; i++) {
-      const p = R.personMap.get(c.riders[i]);
-      const px = x + 5 + (i % 3) * ((w - 10) / 2), py = y + h - 3 - (i >= 3 ? 3 : 0);
-      drawPerson(ctx, px, py, p ? p.color : i, 0, false);
-    }
-    const open = c.phase === 'door';
-    ctx.fillStyle = 'rgba(160,170,188,0.85)';
-    if (open) { ctx.fillRect(x + 2, y + 2, 3, h - 4); ctx.fillRect(x + w - 5, y + 2, 3, h - 4); }
-    else { ctx.globalAlpha = 0.6; ctx.fillRect(x + 2, y + 2, w - 4, h - 4); ctx.globalAlpha = 1; ctx.fillStyle = '#7d8698'; ctx.fillRect(x + w / 2 - 0.4, y + 2, 0.8, h - 4); }
-    if (n > 0) {
-      ctx.fillStyle = n >= CONFIG.ELEVATOR.CAPACITY ? '#e14b4f' : '#2f6fd6';
-      rr(ctx, x + w / 2 - 7, y + 2, 14, 9, 3); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 7.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(n), x + w / 2, y + 6.8);
+    const S = specOf(e), ex = !!FT[e.type].express;
+    const nc = e.cars.length;
+    const pos = e.cars.map(c => carPosition(e, c));
+    for (let ci = 0; ci < nc; ci++) {
+      const c = e.cars[ci], ps = pos[ci];
+      if (ps < view.fMin - 1 || ps > view.fMax + 1) continue;
+      let k = 0; for (let j = 0; j < ci; j++) if (Math.abs(pos[j] - ps) < 0.6) k++; // 같은 높이면 살짝 어긋나게
+      const x = e.x * CW + 4 + k * 3, w = e.w * CW - 8, y = -ps * FH + 4 - k * 2, h = FH - 7;
+      const cableX = e.x * CW + e.w * CW / 2 + (ci - (nc - 1) / 2) * 3;
+      ctx.strokeStyle = '#6a7286'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(cableX, -topOf(e) * FH); ctx.lineTo(cableX, y); ctx.stroke();
+      ctx.fillStyle = ex ? '#e6d3a0' : '#d8dde6'; rr(ctx, x, y, w, h, 2.5); ctx.fill();
+      ctx.strokeStyle = ex ? '#a8893a' : '#7d8698'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = env.dark > 0.3 ? '#fff0c8' : '#f4f6f9'; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      const n = c.riders.length;
+      const show = Math.min(n, 6);
+      for (let i = 0; i < show; i++) {
+        const p = R.personMap.get(c.riders[i]);
+        const px = x + 5 + (i % 3) * ((w - 10) / 2), py = y + h - 3 - (i >= 3 ? 3 : 0);
+        drawPerson(ctx, px, py, p ? p.color : i, 0, false);
+      }
+      const open = c.phase === 'door';
+      ctx.fillStyle = 'rgba(160,170,188,0.85)';
+      if (open) { ctx.fillRect(x + 2, y + 2, 3, h - 4); ctx.fillRect(x + w - 5, y + 2, 3, h - 4); }
+      else { ctx.globalAlpha = 0.6; ctx.fillRect(x + 2, y + 2, w - 4, h - 4); ctx.globalAlpha = 1; ctx.fillStyle = '#7d8698'; ctx.fillRect(x + w / 2 - 0.4, y + 2, 0.8, h - 4); }
+      // 칸 번호와 탑승 인원
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(40,48,66,0.85)'; rr(ctx, x + 1.5, y + 1.5, 7, 7, 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 5.5px sans-serif'; ctx.fillText(String(ci + 1), x + 5, y + 5.2);
+      ctx.fillStyle = n >= S.CAPACITY ? '#e14b4f' : n > 0 ? '#2f6fd6' : 'rgba(90,100,120,0.85)';
+      rr(ctx, x + w - 15, y + 1.5, 13.5, 8, 3); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 6.5px sans-serif'; ctx.fillText(String(n), x + w - 8.25, y + 5.7);
     }
   }
 }
 function drawWaiting(view) {
   for (const e of R.elevators) {
     const cx = shaftCenter(e) * CW;
-    for (const k in e.car.waiting) {
+    for (const k in e.waiting) {
       const f = Number(k); if (f < view.fMin || f > view.fMax) continue;
-      const q = e.car.waiting[k];
+      const q = e.waiting[k];
       const leftOK = walkable(f, e.x - 1), rightOK = walkable(f, e.x + e.w);
       const yb = -(f - 1) * FH - 2.5;
       for (let i = 0; i < q.length && i < 30; i++) {
@@ -1334,15 +1856,59 @@ function drawWaiting(view) {
         else { side = leftOK ? -1 : 1; idx = i; }
         const px = cx + side * (CW * (e.w / 2 + 0.3) + idx * CW * 0.36);
         drawPerson(ctx, px, yb, p.color, 0, false);
+        drawStressBubble(px, yb, p);
       }
     }
   }
 }
+function climberPos(p) {
+  const s = p.route && p.route[p.seg]; if (!s || s.t !== 'stair') return null;
+  const st = R.facMap.get(s.s); if (!st) return null;
+  const up = s.to > s.from, u = up ? p.stairT : 1 - p.stairT; // 0 = 아래층 왼쪽 끝, 1 = 위층 오른쪽 끝
+  const x0 = stairEndX(st, st.floor), x1 = stairEndX(st, st.floor + 1);
+  const y0 = -(st.floor - 1) * FH - 2.5, y1 = -st.floor * FH - 2.5;
+  return { x: (x0 + (x1 - x0) * u) * CW, y: y0 + (y1 - y0) * u, f: st.floor };
+}
 function drawWalkers(view) {
   for (const p of R.active) {
+    if (p.state === 'climbing') {
+      const cp = climberPos(p); if (!cp || cp.f + 1 < view.fMin || cp.f > view.fMax) continue;
+      drawPerson(ctx, cp.x, cp.y, p.color, p.walkPhase, true);
+      drawStressBubble(cp.x, cp.y, p);
+      continue;
+    }
     if (p.state !== 'walking' || p.floor < view.fMin || p.floor > view.fMax) continue;
     const px = p.x * CW; if (px < view.l - 10 || px > view.r + 10) continue;
-    drawPerson(ctx, px, -(p.floor - 1) * FH - 2.5, p.color, p.walkPhase, true);
+    const py = -(p.floor - 1) * FH - 2.5;
+    drawPerson(ctx, px, py, p.color, p.walkPhase, true);
+    drawStressBubble(px, py, p);
+  }
+}
+// 스트레스 보기: 방마다 평균 스트레스 색, 승강로 옆에 층별 대기 인원
+function stressColor(s, a) { return s >= SC.SHOW_BANG ? `rgba(230,55,60,${a})` : s >= SC.SHOW_DOTS ? `rgba(245,200,45,${a})` : `rgba(55,200,105,${a})`; }
+function drawStressOverlay(view) {
+  if (!UI.stressView) return;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const fac of R.facMap.values()) {
+    const T = FT[fac.type];
+    if (!T.tenancy || fac.status !== 'occupied') continue;
+    if (fac.floor < view.fMin || fac.floor > view.fMax) continue;
+    const s = facStress(fac);
+    const x = fac.x * CW, y = -fac.floor * FH, w = fac.w * CW;
+    ctx.fillStyle = stressColor(s, 0.42); ctx.fillRect(x, y, w, FH - 2.5);
+    ctx.fillStyle = 'rgba(15,20,38,0.8)'; rr(ctx, x + w / 2 - 10, y + 2, 20, 10, 3); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 7.5px sans-serif'; ctx.fillText(String(Math.round(s)), x + w / 2, y + 7.2);
+  }
+  for (const e of R.elevators) {
+    for (const k in e.waiting) {
+      const f = Number(k), n = e.waiting[k].length;
+      if (!n || f < view.fMin || f > view.fMax) continue;
+      const bx = (e.x + e.w) * CW + 1, by = -f * FH + 2;
+      const tw = n >= 10 ? 15 : 11;
+      ctx.fillStyle = n >= specOf(e).CAPACITY ? 'rgba(220,50,55,0.95)' : 'rgba(255,170,60,0.95)';
+      rr(ctx, bx, by, tw, 10, 3); ctx.fill();
+      ctx.fillStyle = '#1b1b1b'; ctx.font = 'bold 7.5px sans-serif'; ctx.fillText(String(n), bx + tw / 2, by + 5.3);
+    }
   }
 }
 function drawPreview(view, env) {
@@ -1351,7 +1917,7 @@ function drawPreview(view, env) {
   if (res.ok) {
     ctx.globalAlpha = 0.55;
     for (const it of res.items) {
-      const ghost = { id: 0, type: pv.typeKey, floor: it.floor, top: it.top, x: it.x, w: it.w, status: 'none', tenants: [], inside: 0, car: null };
+      const ghost = { id: 0, type: pv.typeKey, floor: it.floor, top: it.top, x: it.x, w: it.w, status: 'none', tenants: [], inside: 0, cars: [], waiting: {} };
       for (let f = it.floor; f <= it.top; f++) T.draw(ctx, ghost, it.x * CW, -f * FH, it.w * CW, FH, env, true, f);
     }
     ctx.globalAlpha = 1;
@@ -1409,6 +1975,7 @@ function render(ts) {
   drawGround(view, env);
   if (UI.tool && FT[UI.tool]) drawBuildGrid(view);
   drawFacilities(view, env);
+  drawStressOverlay(view);
   drawElevatorCars(view, env);
   drawWaiting(view);
   drawWalkers(view);
@@ -1547,12 +2114,12 @@ function setPreviewRange(a, b) {
  * ===================================================================== */
 const $ = id => document.getElementById(id);
 let toastTimer = 0;
-function toast(msg, kind) {
+function toast(msg, kind, ms) {
   const el = $('toast');
   el.textContent = msg;
   el.className = 'show' + (kind ? ' ' + kind : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, CONFIG.TOAST_MS);
+  toastTimer = setTimeout(() => { el.className = ''; }, ms || CONFIG.TOAST_MS);
 }
 function copyText(text) {
   const fallback = () => {
@@ -1575,30 +2142,45 @@ function copyText(text) {
 
 function buildToolbar() {
   const box = $('tools'); box.innerHTML = '';
-  const add = (key, name, price, swatch) => {
+  const make = (name, price, swatch, title) => {
     const b = document.createElement('button');
-    b.className = 'btn tool'; b.dataset.tool = key;
+    b.className = 'btn tool';
     b.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="pr"></span>';
     b.querySelector('.sw').style.background = swatch;
     b.querySelector('.nm').textContent = name;
     b.querySelector('.pr').textContent = price;
-    b.addEventListener('click', () => setTool(key));
+    if (title) b.title = title;
     box.appendChild(b);
+    return b;
   };
-  for (const key of Object.keys(FT)) { const T = FT[key]; if (!T.hidden) add(key, T.name, T.priceLabel, T.swatch); }
+  const add = (key, name, price, swatch, title) => {
+    const b = make(name, price, swatch, title);
+    b.dataset.tool = key;
+    b.addEventListener('click', () => setTool(key));
+  };
+  for (const key of Object.keys(FT)) { const T = FT[key]; if (!T.hidden) add(key, T.name, T.priceLabel, T.swatch, T.hint); }
   const sep = document.createElement('div'); sep.className = 'toolSep'; box.appendChild(sep);
   add('demolish', '철거', '환불 없음', '#ff5a5f');
   add('info', '정보', '탭해서 보기', '#7fb7ff');
+  const sv = make('스트레스 보기', '꺼짐', 'linear-gradient(90deg,#37c869,#f5c82d,#e6373c)', '방마다 평균 스트레스 색과 층별 대기 인원');
+  sv.id = 'stressBtn';
+  sv.addEventListener('click', toggleStressView);
+}
+function toggleStressView() {
+  UI.stressView = !UI.stressView;
+  const b = $('stressBtn');
+  if (b) { b.classList.toggle('on', UI.stressView); b.querySelector('.pr').textContent = UI.stressView ? '켜짐' : '꺼짐'; }
 }
 function setTool(t) {
   if (UI.tool === t) t = null;
   UI.tool = t; UI.preview = null;
   closeSheet();
-  document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  document.querySelectorAll('#tools .tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   const T = t && FT[t];
   let hint = '';
   if (T) {
-    if (T.placement === 'cells') hint = `${T.name}: 탭하거나 가로로 끌어서 칸 고르기 · 두 손가락으로 이동`;
+    if (T.hint) hint = T.hint + ' · 두 손가락으로 이동';
+    else if (T.placement === 'cells') hint = `${T.name}: 탭하거나 가로로 끌어서 칸 고르기 · 두 손가락으로 이동`;
     else if (T.placement === 'shaft') hint = `${T.name}: 탭하거나 위아래로 끌어서 운행 구간 고르기 · 두 손가락으로 이동`;
     else hint = `${T.name}: 놓을 곳을 탭하기`;
   } else if (t === 'demolish') hint = '철거: 없앨 시설을 탭하기';
@@ -1628,8 +2210,20 @@ $('buildCancel').addEventListener('click', function () { UI.preview = null; upda
 
 /* 아래쪽 패널(정보 / 철거 확인) */
 function openInfo(fac) {
-  UI.sheet = { mode: 'info', id: fac.id }; UI.selectedId = fac.id;
-  $('sheetBtns').innerHTML = '';
+  UI.sheet = { mode: 'info', id: fac.id, btns: null }; UI.selectedId = fac.id;
+  const box = $('sheetBtns'); box.innerHTML = '';
+  if (FT[fac.type].isElevator) {
+    // 버튼은 한 번만 만들고 renderSheet에서 글자와 사용 가능 여부만 바꾼다(다시 만들면 누르는 중에 사라진다)
+    const mk = fn => {
+      const b = document.createElement('button'); b.className = 'btn';
+      b.addEventListener('click', () => { fn(fac.id); renderSheet(); updateUI(); });
+      box.appendChild(b); return b;
+    };
+    UI.sheet.btns = {
+      add: mk(addCar), remove: mk(removeCar),
+      up: mk(id => extendShaft(id, 1)), down: mk(id => extendShaft(id, -1)),
+    };
+  }
   renderSheet();
   $('sheet').classList.remove('hidden');
 }
@@ -1640,7 +2234,9 @@ function openDemolish(fac) {
   const body = $('sheetBody'); body.innerHTML = '';
   const p = document.createElement('p');
   if (chk.ok) {
-    const people = (fac.tenants ? fac.tenants.length : 0) + (fac.car ? fac.car.riders.length + waitingCount(fac) : 0);
+    let people = fac.tenants ? fac.tenants.length : 0;
+    if (T.isElevator) people += ridersCount(fac) + waitingCount(fac);
+    if (T.isStair) for (const q of R.active) if (q.state === 'climbing' && climbStairId(q) === fac.id) people++;
     p.textContent = `${fac.floor}층${topOf(fac) !== fac.floor ? '~' + topOf(fac) + '층' : ''}의 ${T.name}을(를) 철거할까요? 환불은 없습니다.` +
       (people ? ` 안에 있던 ${people}명은 빌딩 밖으로 나갑니다.` : '');
   } else p.textContent = chk.reason;
@@ -1669,15 +2265,32 @@ $('sheetClose').addEventListener('click', closeSheet);
 function describeFacility(fac) {
   const T = FT[fac.type]; const rows = [];
   if (T.isElevator) {
-    const c = fac.car; const n = topOf(fac) - fac.floor + 1;
-    rows.push(['운행 구간', `${fac.floor}층 ~ ${topOf(fac)}층 (${n}개 층)`]);
-    const phase = c.phase === 'door' ? '문 열림' : c.phase === 'move' ? (c.dir > 0 ? '올라가는 중' : '내려가는 중') : '대기';
-    rows.push(['칸 위치', `${c.floor}층 · ${phase}`]);
-    rows.push(['탑승 인원', `${c.riders.length} / ${CONFIG.ELEVATOR.CAPACITY}명`]);
+    const S = T.spec; const n = topOf(fac) - fac.floor + 1;
+    rows.push(['종류', T.express ? `급행 엘리베이터 · 정원 ${S.CAPACITY} · 층 사이 ${S.FLOOR_TIME_MIN}분` : `일반 엘리베이터 · 정원 ${S.CAPACITY} · 층 사이 ${S.FLOOR_TIME_MIN}분`]);
+    rows.push(['운행 구간', `${fac.floor}층 ~ ${topOf(fac)}층 (${n}개 층${S.MAX_SPAN ? ' / 최대 ' + S.MAX_SPAN : ''})`]);
+    if (T.express) rows.push(['서는 층', stopFloors(fac).map(f => f + '층').join(', ')]);
+    rows.push(['칸 수', `${fac.cars.length} / ${CONFIG.MAX_CARS_PER_SHAFT}대`]);
+    const carTxt = fac.cars.map((c, i) => {
+      const ph = c.phase === 'door' ? '문' : c.phase === 'move' ? (c.dir > 0 ? '↑' : '↓') : '·';
+      return `${i + 1}호 ${c.floor}층${ph} ${c.riders.length}명`;
+    });
+    rows.push(['칸 위치', carTxt.join(' / ')]);
     const parts = [];
-    for (const k of Object.keys(c.waiting).sort((a, b) => b - a)) if (c.waiting[k].length) parts.push(`${k}층 ${c.waiting[k].length}`);
+    for (const k of Object.keys(fac.waiting).sort((a, b) => b - a)) if (fac.waiting[k].length) parts.push(`${k}층 ${fac.waiting[k].length}`);
     rows.push(['대기 인원', `${waitingCount(fac)}명` + (parts.length ? ` (${parts.slice(0, 6).join(', ')}${parts.length > 6 ? ' …' : ''})` : '')]);
-    rows.push(['하루 운영비', `-${fmtMoney(T.dailyExpense)}`]);
+    const st = fac.stats || newWaitStats();
+    rows.push(['오늘 평균 대기', st.n ? `${(st.sum / st.n).toFixed(1)}분 (${st.n}명 탑승)` : '아직 없음']);
+    const mx = Math.max(st.max, longestWaitNow(fac));
+    rows.push(['오늘 최장 대기', mx > 0 ? `${mx.toFixed(1)}분` : '아직 없음']);
+    rows.push(['하루 운영비', `-${fmtMoney(facDailyExpense(fac))} (칸 ${fac.cars.length}대 × ${fmtMoney(S.DAILY_COST)})`]);
+    const up = shaftExtendCheck(fac, 1), dn = shaftExtendCheck(fac, -1);
+    rows.push(['위로 늘리기', up.ok ? `가능 · ${up.nf}층까지 (${fmtMoney(up.cost)})` : `불가 — ${up.reason}`, up.ok ? '' : 'warn']);
+    rows.push(['아래로 늘리기', dn.ok ? `가능 · ${dn.nf}층까지 (${fmtMoney(dn.cost)})` : `불가 — ${dn.reason}`, dn.ok ? '' : 'warn']);
+  } else if (T.isStair) {
+    rows.push(['잇는 층', `${fac.floor}층 ↔ ${fac.floor + 1}층`]);
+    rows.push(['걸리는 시간', `오르기 ${CONFIG.STAIR.UP_MIN_PER_FLOOR}분 · 내려가기 ${CONFIG.STAIR.DOWN_MIN_PER_FLOOR}분`]);
+    rows.push(['오늘 이용 인원', `${fac.usesToday || 0}명`]);
+    rows.push(['역할', T.role]);
   } else if (T.tenancy) {
     rows.push(['위치', `${fac.floor}층`]);
     let status;
@@ -1690,7 +2303,18 @@ function describeFacility(fac) {
     if (fac.status === 'occupied') rows.push(['인원', `${role.label} ${fac.tenants.length}명 (지금 안에 ${fac.inside}명)`]);
     else rows.push(['인원', `0명 (입주하면 ${T.tenancy.min === T.tenancy.max ? T.tenancy.min : T.tenancy.min + '~' + T.tenancy.max}명)`]);
     rows.push(['하루 수입', fac.status === 'occupied' ? `+${fmtMoney(T.dailyIncome)} (${T.incomeLabel})` : `0만 (입주하면 +${fmtMoney(T.dailyIncome)})`]);
-    if (T.tenancy.moveInFee) rows.push(['입주금', `${fmtMoney(T.tenancy.moveInFee)} (입주할 때 한 번)`]);
+    if (T.tenancy.moveInFee) {
+      rows.push(['입주금', fac.evicted && fac.status === 'vacant'
+        ? `${fmtMoney(Math.round(T.tenancy.moveInFee * SC.EVICTED_MOVE_IN_RATE))} (퇴거 뒤라 절반)`
+        : `${fmtMoney(T.tenancy.moveInFee)} (입주할 때 한 번)`]);
+    }
+    if (fac.status === 'occupied') {
+      const s = facStress(fac);
+      rows.push(['평균 스트레스', { text: `${Math.round(s)} / ${SC.MAX}`, bar: s / SC.MAX, color: stressColor(s, 1) }]);
+      rows.push(['불만 일수', `${fac.unhappyDays || 0}일 (평균 ${SC.UNHAPPY_AT} 이상인 날이 ${SC.EVICT_DAYS}일 이어지면 퇴거)`]);
+      if ((fac.unhappyDays || 0) >= SC.WARN_DAYS) rows.push(['경고', '⚠ 불만이 커서 내일 퇴거할 수 있음', 'warn']);
+      else if (s >= SC.UNHAPPY_AT) rows.push(['경고', '스트레스가 높아 불만이 쌓이는 중', 'warn']);
+    }
   } else {
     rows.push(['위치', `${fac.floor}층 · ${fac.x + 1}번째 칸`]);
     rows.push(['역할', T.role || '-']);
@@ -1708,10 +2332,30 @@ function renderSheet() {
   for (const r of d.rows) {
     const tr = document.createElement('tr');
     const a = document.createElement('td'); a.textContent = r[0];
-    const b = document.createElement('td'); b.textContent = r[1];
+    const b = document.createElement('td');
+    if (r[1] && typeof r[1] === 'object') { // 막대
+      b.textContent = r[1].text;
+      const bar = document.createElement('div'); bar.className = 'sbar';
+      const fill = document.createElement('i');
+      fill.style.width = Math.round(clamp(r[1].bar, 0, 1) * 100) + '%'; fill.style.background = r[1].color;
+      bar.appendChild(fill); b.appendChild(bar);
+    } else b.textContent = r[1];
+    if (r[2]) b.className = r[2];
     tr.appendChild(a); tr.appendChild(b); table.appendChild(tr);
   }
   const body = $('sheetBody'); body.innerHTML = ''; body.appendChild(table);
+  const bt = UI.sheet.btns;
+  if (bt && FT[fac.type].isElevator) {
+    const add = carAddCheck(fac);
+    bt.add.textContent = fac.cars.length >= CONFIG.MAX_CARS_PER_SHAFT ? `칸 추가 (최대 ${CONFIG.MAX_CARS_PER_SHAFT}대)` : `칸 추가 (${fmtMoney(add.cost)})`;
+    bt.add.disabled = !add.ok;
+    const ri = removableCarIndex(fac);
+    bt.remove.textContent = fac.cars.length <= 1 ? '칸 빼기 (마지막 1대)' : ri < 0 ? '칸 빼기 (모두 탑승 중)' : '칸 빼기';
+    bt.remove.disabled = ri < 0;
+    const up = shaftExtendCheck(fac, 1), dn = shaftExtendCheck(fac, -1);
+    bt.up.textContent = `위로 1층 늘리기 (${up.ok ? fmtMoney(up.cost) : up.reason})`; bt.up.disabled = !up.ok;
+    bt.down.textContent = `아래로 1층 늘리기 (${dn.ok ? fmtMoney(dn.cost) : dn.reason})`; bt.down.disabled = !dn.ok;
+  }
 }
 
 /* 위쪽 상태 막대 */
@@ -1851,7 +2495,28 @@ function migrateSave(data) {
   if (!data || typeof data !== 'object') throw new Error('저장 데이터가 비어 있습니다');
   let v = typeof data.version === 'number' ? data.version : 1;
   if (v > CONFIG.SAVE_VERSION) throw new Error(`더 새로운 버전(${v})의 저장입니다`);
-  // 예) if (v === 1) { data.something = ...; v = 2; }
+  if (v === 1) {
+    // v1 → v2: 칸 하나(car) → 칸 목록(cars), 칸의 대기 줄 → 승강로의 대기 줄, 스트레스·불만 일수 추가
+    for (const f of Array.isArray(data.facilities) ? data.facilities : []) {
+      if (!f || typeof f !== 'object') continue;
+      if (f.type === 'elevator') {
+        const car = f.car && typeof f.car === 'object' ? f.car : null;
+        f.waiting = car && car.waiting && typeof car.waiting === 'object' ? car.waiting : {};
+        if (car) { delete car.waiting; car.target = null; }
+        f.cars = car ? [car] : [];
+        delete f.car;
+        f.stats = newWaitStats();
+      }
+      if (f.type === 'office' || f.type === 'condo') { f.unhappyDays = 0; f.reletAt = null; f.evicted = false; }
+    }
+    for (const p of Array.isArray(data.people) ? data.people : []) {
+      if (!p || typeof p !== 'object') continue;
+      p.stress = 0;
+      p.restSince = (p.state === 'inside' || p.state === 'away') ? data.time : null;
+      p.tripWalk = 0; p.tripUp = 0; p.tripDown = 0; p.stairT = 0; p.stressFrom = null;
+    }
+    v = 2;
+  }
   data.version = v;
   return data;
 }
@@ -1887,36 +2552,76 @@ function loadFromData(raw) {
     f.inside = 0;
     if (!f.status) f.status = T.tenancy ? 'vacant' : 'none';
     if (T.isElevator) {
-      if (!f.car) f.car = newCar(f);
-      const c = f.car;
-      c.riders = Array.isArray(c.riders) ? c.riders : [];
-      c.waiting = c.waiting && typeof c.waiting === 'object' ? c.waiting : {};
-      c.floor = clamp(Math.round(c.floor || f.floor), f.floor, f.top);
-      c.progress = c.progress || 0; c.dir = c.dir || 0; c.timer = c.timer || 0;
-      if (['idle', 'move', 'door'].indexOf(c.phase) < 0) c.phase = 'idle';
+      delete f.car;
+      f.cars = (Array.isArray(f.cars) ? f.cars : []).filter(c => c && typeof c === 'object').slice(0, CONFIG.MAX_CARS_PER_SHAFT);
+      if (!f.cars.length) f.cars.push(newCar(f));
+      for (const c of f.cars) {
+        c.riders = Array.isArray(c.riders) ? c.riders : [];
+        c.floor = clamp(Math.round(c.floor || f.floor), f.floor, f.top);
+        c.progress = Number(c.progress) || 0; c.dir = Math.sign(Number(c.dir) || 0); c.timer = Number(c.timer) || 0;
+        if (['idle', 'move', 'door'].indexOf(c.phase) < 0) c.phase = 'idle';
+        const tg = c.target;
+        c.target = tg && typeof tg === 'object' && typeof tg.f === 'number' && tg.f >= f.floor && tg.f <= f.top
+          ? { f: tg.f, d: Math.sign(Number(tg.d) || 0), home: !!tg.home } : null;
+      }
+      const w = f.waiting && typeof f.waiting === 'object' && !Array.isArray(f.waiting) ? f.waiting : {};
+      f.waiting = {};
+      for (const k of Object.keys(w)) if (Array.isArray(w[k])) f.waiting[k] = w[k];
+      const st = f.stats;
+      f.stats = st && typeof st === 'object' ? { n: Number(st.n) || 0, sum: Number(st.sum) || 0, max: Number(st.max) || 0 } : newWaitStats();
+    }
+    if (T.isStair) { f.top = f.floor + 1; f.usesToday = Number(f.usesToday) || 0; }
+    if (T.tenancy) {
+      f.unhappyDays = Number(f.unhappyDays) || 0;
+      f.reletAt = typeof f.reletAt === 'number' ? f.reletAt : null;
+      f.evicted = !!f.evicted;
     }
     addFacility(f);
     maxId = Math.max(maxId, f.id);
   }
   for (const p of data.people) {
     if (!p || typeof p.id !== 'number' || !PERSON_ROLES[p.role] || !R.facMap.has(p.home)) continue;
+    p.stress = clamp(Number(p.stress) || 0, 0, SC.MAX);
+    if (typeof p.restSince !== 'number') p.restSince = (p.state === 'inside' || p.state === 'away') ? G.time : null;
+    if (typeof p.waitSince !== 'number') p.waitSince = p.state === 'waiting' ? G.time : null;
+    if (typeof p.stressFrom !== 'number') p.stressFrom = null;
+    p.tripWalk = Number(p.tripWalk) || 0; p.tripUp = Number(p.tripUp) || 0; p.tripDown = Number(p.tripDown) || 0;
+    p.stairT = clamp(Number(p.stairT) || 0, 0, 1);
     R.personMap.set(p.id, p);
     maxId = Math.max(maxId, p.id);
   }
   // 입주자 목록과 사람을 맞춘다
   for (const fac of R.facMap.values()) fac.tenants = fac.tenants.filter(id => { const p = R.personMap.get(id); return p && p.home === fac.id; });
   for (const p of R.personMap.values()) { const fac = R.facMap.get(p.home); if (fac.tenants.indexOf(p.id) < 0) fac.tenants.push(p.id); }
-  // 엘리베이터 목록 정리
+  // 엘리베이터 목록 정리 — 한 사람은 한 곳(대기 줄 하나 또는 칸 하나)에만. 어긋난 사람은 빌딩 밖으로.
   const inElevator = new Set();
+  const curSeg = p => (Array.isArray(p.route) ? p.route[p.seg] : null);
   for (const e of R.elevators) {
-    const c = e.car;
-    c.riders = c.riders.filter(id => { const p = R.personMap.get(id); return p && p.state === 'riding'; });
-    c.riders.forEach(id => inElevator.add(id));
-    for (const k of Object.keys(c.waiting)) {
-      const q = (Array.isArray(c.waiting[k]) ? c.waiting[k] : []).filter(id => { const p = R.personMap.get(id); return p && p.state === 'waiting'; });
-      q.forEach(id => inElevator.add(id));
-      if (q.length) c.waiting[k] = q; else delete c.waiting[k];
+    for (const c of e.cars) {
+      c.riders = c.riders.filter(id => {
+        const p = R.personMap.get(id); if (!p || p.state !== 'riding' || inElevator.has(id)) return false;
+        const s = curSeg(p);
+        if (!s || s.t !== 'ride' || s.e !== e.id || !stopsAt(e, s.to)) return false;
+        inElevator.add(id); return true;
+      });
+      if (c.riders.length > specOf(e).CAPACITY) { c.riders = c.riders.slice(0, specOf(e).CAPACITY); }
     }
+    for (const k of Object.keys(e.waiting)) {
+      const f = Number(k);
+      const q = e.waiting[k].filter(id => {
+        const p = R.personMap.get(id); if (!p || p.state !== 'waiting' || inElevator.has(id) || !stopsAt(e, f)) return false;
+        const s = curSeg(p);
+        if (!s || s.t !== 'ride' || s.e !== e.id || s.from !== f || !stopsAt(e, s.to)) return false;
+        inElevator.add(id); return true;
+      });
+      if (q.length) e.waiting[k] = q; else delete e.waiting[k];
+    }
+  }
+  // 정원 초과로 잘린 탑승자는 inElevator에서 뺀다
+  const reallyIn = new Set();
+  for (const e of R.elevators) {
+    for (const c of e.cars) c.riders.forEach(id => reallyIn.add(id));
+    for (const k in e.waiting) e.waiting[k].forEach(id => reallyIn.add(id));
   }
   const lost = [];
   for (const p of R.personMap.values()) {
@@ -1924,7 +2629,11 @@ function loadFromData(raw) {
     if (p.state === 'inside') { R.facMap.get(p.home).inside++; R.heap.push(p.nextAt, p.id); }
     else if (p.state === 'away') R.heap.push(p.nextAt, p.id);
     else if (p.state === 'walking') R.active.add(p);
-    else if (p.state === 'waiting' || p.state === 'riding') { if (!inElevator.has(p.id)) lost.push(p); }
+    else if (p.state === 'climbing') {
+      const s = curSeg(p); const st = s && s.t === 'stair' ? R.facMap.get(s.s) : null;
+      if (st && FT[st.type].isStair) R.active.add(p); else lost.push(p);
+    }
+    else if (p.state === 'waiting' || p.state === 'riding') { if (!reallyIn.has(p.id)) lost.push(p); }
     else lost.push(p);
   }
   for (const p of lost) { p.state = 'walking'; sendOutside(p); }
@@ -1964,6 +2673,8 @@ function openDevMenu() {
       UI.speed = UI.speed === CONFIG.DEV_SPEED ? 1 : CONFIG.DEV_SPEED; updateUI(); closeModal();
     } },
     { label: '다음 날로 넘기기', onClick: () => { devSkipDay(); closeModal(); } },
+    { label: '다음 평일 07:30으로 건너뛰기', onClick: () => { devSkipToWeekdayMorning(); closeModal(); } },
+    { label: '모든 사람 스트레스 0', onClick: () => { devResetStress(); closeModal(); } },
     { label: '닫기', onClick: closeModal },
   ]);
 }
@@ -1972,6 +2683,27 @@ function devSkipDay() {
   let guard = 0;
   while (G.time < target && guard++ < 100000) tick(CONFIG.SIM_STEP_MIN);
   updateUI();
+}
+function devSkipToWeekdayMorning() { // 출근 시간 시험용
+  const at = 7 * 60 + 30;
+  let target = null;
+  for (let d = dayIndex(G.time); d < dayIndex(G.time) + 9; d++) {
+    const t = d * 1440 + at;
+    if (t > G.time + CONFIG.SIM_STEP_MIN && !isWeekend(d)) { target = t; break; }
+  }
+  if (target == null) return;
+  let guard = 0;
+  while (G.time < target && guard++ < 250000) tick(CONFIG.SIM_STEP_MIN);
+  updateUI();
+  toast('다음 평일 07:30으로 건너뛰었습니다');
+}
+function devResetStress() {
+  for (const p of R.personMap.values()) {
+    p.stress = 0;
+    if (p.state === 'inside' || p.state === 'away') p.restSince = G.time;
+    if (p.state === 'waiting') p.stressFrom = G.time; // 지금까지 기다린 시간은 세지 않는다
+  }
+  toast('모든 사람의 스트레스를 0으로 했습니다');
 }
 
 /* =====================================================================
