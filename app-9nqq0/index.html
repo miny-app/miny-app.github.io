@@ -697,10 +697,10 @@ function renderFamily(){
 }
 
 /* ---------- 은퇴계획 ---------- */
-/* 남편 50세 은퇴 계획 (연 7% · 2026년 말 2.2억 시작 · 매년 상여금 · 퇴직금 1.2억) */
+/* 남편 50세 은퇴 계획 (연 7% · 2026년 말 2억 309만 시작 · 매년 상여금 · 퇴직금 1.2억) */
 const PLAN_VER = 2;
 const PLAN_DEFAULT = {
-  v:PLAN_VER, startYear:2026, startAge:39, startAsset:220000000, ret:7, house:'봉담 아파트',
+  v:PLAN_VER, startYear:2026, startAge:39, startAsset:203090000, ret:7, house:'봉담 아파트',
   years:[
     {year:2027, save:35000000, bonus:16500000},
     {year:2028, save:52000000, bonus:17000000},
@@ -737,6 +737,12 @@ function planCfg(){
   if(!p.penIncMig){
     p.penIncMig = 1;
     p.exclude = p.exclude.filter(n=>n!=='퇴직연금');
+    save();
+  }
+  /* 39세 시작 금액(목표)을 2억 309만 원으로 수정 */
+  if(!p.startMig){
+    p.startMig = 1;
+    p.startAsset = 203090000;
     save();
   }
   p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
@@ -919,8 +925,8 @@ function renderRetire(){
     <div class="muted" style="margin:-8px 0 6px">줄을 누르면 고칠 수 있어요</div>
     <div class="yr ${nowY===p.startYear?'now':''}" data-act="planBase">
       <div class="y"><b>${p.startAge}세 말</b><span>${p.startYear}${nowY===p.startYear?' · 올해':''}</span></div>
-      <div class="s"><span class="c-brand">시작 자산</span></div>
-      <div class="b">${W(p.startAsset)}</div>
+      <div class="s"><span class="c-brand">시작 금액(목표)</span></div>
+      <div class="b">${manW(p.startAsset)}원</div>
     </div>
     ${acc.rows.map(rowHtml).join('')}
     <div class="yr goal">
@@ -1115,7 +1121,7 @@ document.addEventListener('click', e=>{
     openModal('기본 설정', [
       {name:'startYear', label:'시작 연도', plain:true, value:p.startYear, required:true, hint:'이 해 말의 자산에서 시작해요'},
       {name:'startAge', label:'시작 연도 말 나이 (세)', plain:true, value:p.startAge, required:true},
-      {name:'startAsset', label:'시작 금융자산 (원)', numeric:true, value:w(p.startAsset)},
+      {name:'startAsset', label:'시작 금액(목표) (원)', numeric:true, value:w(p.startAsset)},
       {name:'ret', label:'은퇴 전 연 투자수익률 (%)', plain:true, value:p.ret, hint:'S&P 500·나스닥 100 중심 적립 기준'},
       {name:'house', label:'집 이름', value:p.house, hint:'은퇴 후 팔아서 금융투자로 돌릴 집'},
     ], d=>{
