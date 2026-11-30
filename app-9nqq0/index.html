@@ -745,6 +745,12 @@ function planCfg(){
     p.startAsset = 45000000;
     save();
   }
+  /* 기본 저축 5,000만 원으로 적힌 해를 4,500만 원으로 수정 (2억 상환은 그대로) */
+  if(!p.save5kMig){
+    p.save5kMig = 1;
+    p.years.forEach(y=>{ if(y.save===50000000) y.save = 45000000; });
+    save();
+  }
   p.retire = Object.assign({}, PLAN_DEFAULT.retire, p.retire);
   if(state.pendingSellPrice){ p.retire.sellPrice = state.pendingSellPrice; delete state.pendingSellPrice; save(); }
   return p;
