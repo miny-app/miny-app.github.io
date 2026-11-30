@@ -697,10 +697,10 @@ function renderFamily(){
 }
 
 /* ---------- 은퇴계획 ---------- */
-/* 남편 50세 은퇴 계획 (연 7% · 2026년 말 4,500만 시작 · 매년 상여금 · 퇴직금 1.2억) */
+/* 남편 50세 은퇴 계획 (연 7% · 2026년 말 2억 시작 · 매년 상여금 · 퇴직금 1.2억) */
 const PLAN_VER = 2;
 const PLAN_DEFAULT = {
-  v:PLAN_VER, startYear:2026, startAge:39, startAsset:45000000, ret:7, house:'봉담 아파트',
+  v:PLAN_VER, startYear:2026, startAge:39, startAsset:200000000, ret:7, house:'봉담 아파트',
   years:[
     {year:2027, save:35000000, bonus:16500000},
     {year:2028, save:52000000, bonus:17000000},
@@ -739,10 +739,10 @@ function planCfg(){
     p.exclude = p.exclude.filter(n=>n!=='퇴직연금');
     save();
   }
-  /* 39세 시작 금액(목표)을 4,500만 원으로 수정 */
-  if((p.startMig||0) < 3){
-    p.startMig = 3;
-    p.startAsset = 45000000;
+  /* 39세 시작 금액(목표)을 2억 원으로 되돌림 */
+  if((p.startMig||0) < 4){
+    p.startMig = 4;
+    p.startAsset = 200000000;
     save();
   }
   /* 기본 저축 5,000만 원으로 적힌 해를 4,500만 원으로 수정 (2억 상환은 그대로) */
