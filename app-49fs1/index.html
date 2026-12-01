@@ -664,6 +664,23 @@ const CONFIG = {
     STREET: { SIDEWALK: 30, LEN: 2600, LAMP_EVERY: 120, TREE_EVERY: 120 },
     CITY: { STEP: 170, X_SPAN: 2800, Z_FAR: 2400, OPEN: 260, OPEN_Z: 520, MIN_H: 50, MAX_H: 420, WIN_MAX: 5000, WIN_RATE: 0.28 },
     DOME_H: 2.4,               // 전망대 유리 돔 높이(층 높이 배수)
+    /* 3D-2: 사람(빌보드 스프라이트)·주차된 차·효과 */
+    SPRITE_PX: [32, 48],       // 스프라이트 프레임 하나의 픽셀 크기(가로, 세로) — 아틀라스는 8칸 × 2줄
+    SPRITE_UNIT: 0.43,         // 스프라이트 1px = 3D 단위(사람 키 38px → 약 16.3단위, 2D와 같은 비율)
+    MAX_SPRITES: 2500,         // 사람 스프라이트 인스턴스 상한(넘으면 움직이는 사람부터)
+    QUEUE_SHOW: 12,            // 엘리베이터 대기 줄 하나에 세우는 최대 인원(나머지는 '+n')
+    RIDERS_SHOW: 4,            // 엘리베이터 칸 하나에 세우는 최대 인원(나머지는 '+n')
+    WALK_Z: 0.25, ROOM_Z: 0.55, // 사람을 세우는 깊이(ROOM_DEPTH 배수, 앞면에서 안쪽으로): 걷기·대기 / 방 안
+    Z_JITTER: 3,               // 사람마다 id로 정하는 깊이 흔들림(겹침 깜빡임 방지)
+    NIGHT_DIM: 0.5,            // 밤에 불 꺼진 곳의 스프라이트 어둡기(× 어둠)
+    STREET_DIM: 0.45,          // 밤 거리의 스프라이트 어둡기(× 어둠)
+    BUBBLE_DY: 16, BUBBLE_DX: 4, CROSS_DY: 4, // 말풍선 위치(발에서 위로·옆으로)
+    CAR_SYNC_MS: 500,          // 주차된 차 위치를 다시 맞추는 간격
+    MAX_PARTICLES: 600,        // 3D 파티클 전체 상한(불꽃·연기·불티·소화 분사·경광등·불꽃놀이)
+    FIRE_LIGHT: { COLOR: '#ff8a3c', INTENSITY: 3500, DIST: 320, DECAY: 2 }, // 화재 불빛(PointLight 하나)
+    FW_Z: -100,                // 불꽃놀이 깊이(건물 조금 뒤쪽)
+    FW_SIZE: 2.2,              // 불꽃놀이 불똥 크기 배율(3D에서 잘 보이게)
+    SIREN_Z: -40,              // 사이렌 차량 위치(도로 위 깊이, 여러 대면 뒤로 줄 선다)
   },
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
@@ -4275,22 +4292,71 @@ function drawTag(x, y, w, h, text, color) {
   ctx.fillStyle = '#fff'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, x + w / 2, y + h / 2 - 0.5);
 }
+/* ---------- 사람 위치(2D·3D 공용) — 그리지 않고 '누가 어디에 어떤 모습으로' 있는지만 알려 준다.
+ *  좌표는 2D 월드 px(x 오른쪽, y 아래로 +). 3D는 Y = -y로 바꿔 쓴다 ---------- */
+const POSE_STAND = 0, POSE_COLLAPSED = 1, POSE_TREATING = 2;
 // 방 안 사람: 입주자는 정해진 자리, 매장 손님은 정원 수만큼 정해 둔 자리(영화관은 뒷줄부터)
-function drawOccupants(fac, x, y, w, h) {
-  if (LOD) return;
+// cb(p, x, y, pose) — 쓰러짐은 x에 눕고 십자 말풍선은 x-2, 치료 중은 x(자리 + 2)에 눕는다
+const OCC_LIST = [];
+function eachOccupant(fac, cb) {
   const occ = R.occ.get(fac.id); if (!occ || !occ.size) return;
-  const base = y + h - 2.5, list = [];
+  const base = -(fac.floor - 1) * FH - 2.5, list = OCC_LIST; list.length = 0;
   for (const id of occ) { const p = R.personMap.get(id); if (p && p.state === 'inside') list.push(p); }
   if (FT[fac.type].seatPos) list.sort((a, b) => b.seat - a.seat);
   for (const p of list) {
     let px, py = base;
     if (p.home === fac.id) px = homeSpot(p, fac) * CW;
     else { const s = seatPos(fac, p.seat); px = s.cx * CW; py = base - s.dy; }
-    if (p.collapsed) { drawPersonLying(ctx, px, py, p.color, personCloth(p)); drawCrossBubble(px - 2, py); continue; }
-    if (p.treating) { drawPersonLying(ctx, px + 2, py, p.color, personCloth(p)); continue; }
-    drawPerson(ctx, px, py, p.color, 0, false, personCloth(p));
-    drawStressBubble(px, py, p);
+    if (p.collapsed) cb(p, px, py, POSE_COLLAPSED);
+    else if (p.treating) cb(p, px + 2, py, POSE_TREATING);
+    else cb(p, px, py, POSE_STAND);
   }
+  list.length = 0;
+}
+// 엘리베이터 대기 줄(층 키 k): 양옆이 걸을 수 있으면 번갈아, 아니면 한쪽으로 늘어선다. 앞에서 max명까지
+// cb(p, x, y, side, i) — side: 승강로 왼쪽 -1 / 오른쪽 1. 돌려주는 값: 줄 전체 인원
+function eachWaiter(e, k, max, cb) {
+  const f = Number(k), q = e.waiting[k], cx = shaftCenter(e) * CW;
+  const leftOK = walkable(f, e.x - 1), rightOK = walkable(f, e.x + e.w);
+  const yb = -(f - 1) * FH - 2.5;
+  for (let i = 0; i < q.length && i < max; i++) {
+    const p = R.personMap.get(q[i]); if (!p) continue;
+    let side, idx;
+    if (leftOK && rightOK) { side = i % 2 ? 1 : -1; idx = Math.floor(i / 2); }
+    else { side = leftOK ? -1 : 1; idx = i; }
+    const px = cx + side * (CW * (e.w / 2 + 0.3) + idx * CW * 0.36);
+    cb(p, px, yb, side, i);
+  }
+  return q.length;
+}
+// 걷거나 계단을 오르는 사람의 발 위치. out에 { x, y, f(그리는 층: 계단은 아래층), climb } — 없으면 false
+function walkerSpot(p, out) {
+  if (p.state === 'climbing') {
+    const cp = climberPos(p); if (!cp) return false;
+    out.x = cp.x; out.y = cp.y; out.f = cp.f; out.climb = true;
+    return true;
+  }
+  if (p.state !== 'walking') return false;
+  out.x = p.x * CW; out.y = -(p.floor - 1) * FH - 2.5; out.f = p.floor; out.climb = false;
+  return true;
+}
+// 일하는 관리 직원(청소·진화): cb(p, job, x, y)
+function eachWorker(cb) {
+  for (const job of G.jobs) {
+    if (job.state !== 'working' || job.staff == null) continue;
+    const p = R.personMap.get(job.staff); if (!p || p.state !== 'working') continue;
+    cb(p, job, p.x * CW, -(p.floor - 1) * FH - 2.5);
+  }
+}
+function drawOccupants(fac, x, y, w, h) {
+  if (LOD) return;
+  eachOccupant(fac, drawOccupantCb);
+}
+function drawOccupantCb(p, px, py, pose) {
+  if (pose === POSE_COLLAPSED) { drawPersonLying(ctx, px, py, p.color, personCloth(p)); drawCrossBubble(px - 2, py); return; }
+  if (pose === POSE_TREATING) { drawPersonLying(ctx, px, py, p.color, personCloth(p)); return; }
+  drawPerson(ctx, px, py, p.color, 0, false, personCloth(p));
+  drawStressBubble(px, py, p);
 }
 // y·h: 그릴 사각형(높이 2개 층 이상 시설은 전체), f: 그리는 층(큰 방은 아래층). 지하(f ≤ 0)는 늘 같은 조명
 function drawFacilityRect(fac, y, h, f, env) {
@@ -4381,11 +4447,8 @@ function drawFires(view) {
 // 일하는 관리 직원(청소·진화)
 function drawWorkers(view) {
   const t = performance.now();
-  for (const job of G.jobs) {
-    if (job.state !== 'working' || job.staff == null) continue;
-    const p = R.personMap.get(job.staff); if (!p || p.state !== 'working') continue;
-    if (p.floor < view.fMin || p.floor > view.fMax) continue;
-    const px = p.x * CW, py = -(p.floor - 1) * FH - 2.5;
+  eachWorker((p, job, px, py) => {
+    if (p.floor < view.fMin || p.floor > view.fMax) return;
     drawPerson(ctx, px, py, p.color, 0, false, personCloth(p));
     if (job.kind === 'fire') { // 소화기 분사
       ctx.fillStyle = '#d33'; ctx.fillRect(px + 2.5, py - 8, 2, 4);
@@ -4400,7 +4463,7 @@ function drawWorkers(view) {
       ctx.beginPath(); ctx.moveTo(px + 2, py - 8); ctx.lineTo(px + 6 + sw, py); ctx.stroke();
       ctx.fillStyle = '#d9d2b8'; ctx.fillRect(px + 4 + sw, py - 1.5, 5, 1.5);
     }
-  }
+  });
 }
 // 거리의 소방차·구급차와 붉은 경광등
 function drawSirens(view) {
@@ -4514,20 +4577,13 @@ function drawWaiting(view) {
     if (cx < view.l - 240 || cx > view.r + 240) continue; // 줄이 옆으로 길게 늘어설 수 있어 여유를 둔다
     for (const k in e.waiting) {
       const f = Number(k); if (f < view.fMin || f > view.fMax) continue;
-      const q = e.waiting[k];
-      const leftOK = walkable(f, e.x - 1), rightOK = walkable(f, e.x + e.w);
-      const yb = -(f - 1) * FH - 2.5;
-      for (let i = 0; i < q.length && i < 30; i++) {
-        const p = R.personMap.get(q[i]); if (!p) continue;
-        let side, idx;
-        if (leftOK && rightOK) { side = i % 2 ? 1 : -1; idx = Math.floor(i / 2); }
-        else { side = leftOK ? -1 : 1; idx = i; }
-        const px = cx + side * (CW * (e.w / 2 + 0.3) + idx * CW * 0.36);
-        drawPerson(ctx, px, yb, p.color, 0, false, personCloth(p));
-        drawStressBubble(px, yb, p);
-      }
+      eachWaiter(e, k, 30, drawWaiterCb);
     }
   }
+}
+function drawWaiterCb(p, px, yb) {
+  drawPerson(ctx, px, yb, p.color, 0, false, personCloth(p));
+  drawStressBubble(px, yb, p);
 }
 function climberPos(p) {
   const s = p.route && p.route[p.seg]; if (!s || s.t !== 'stair') return null;
@@ -4537,19 +4593,15 @@ function climberPos(p) {
   const y0 = -(st.floor - 1) * FH - 2.5, y1 = -st.floor * FH - 2.5;
   return { x: (x0 + (x1 - x0) * u) * CW, y: y0 + (y1 - y0) * u, f: st.floor };
 }
+const WALK_SPOT = { x: 0, y: 0, f: 0, climb: false };
 function drawWalkers(view) {
+  const w = WALK_SPOT;
   for (const p of R.active) {
-    if (p.state === 'climbing') {
-      const cp = climberPos(p); if (!cp || cp.f + 1 < view.fMin || cp.f > view.fMax) continue;
-      drawPerson(ctx, cp.x, cp.y, p.color, p.walkPhase, true, personCloth(p));
-      drawStressBubble(cp.x, cp.y, p);
-      continue;
-    }
-    if (p.state !== 'walking' || p.floor < view.fMin || p.floor > view.fMax) continue;
-    const px = p.x * CW; if (px < view.l - 10 || px > view.r + 10) continue;
-    const py = -(p.floor - 1) * FH - 2.5;
-    drawPerson(ctx, px, py, p.color, p.walkPhase, true, personCloth(p));
-    drawStressBubble(px, py, p);
+    if (!walkerSpot(p, w)) continue;
+    if (w.climb) { if (w.f + 1 < view.fMin || w.f > view.fMax) continue; }
+    else if (w.f < view.fMin || w.f > view.fMax || w.x < view.l - 10 || w.x > view.r + 10) continue;
+    drawPerson(ctx, w.x, w.y, p.color, p.walkPhase, true, personCloth(p));
+    drawStressBubble(w.x, w.y, p);
   }
 }
 // 스트레스 보기: 방마다 평균 스트레스 색, 승강로 옆에 층별 대기 인원
@@ -4642,12 +4694,16 @@ function drawPreviewLabel() {
 }
 
 /* 엔딩 불꽃놀이 — 빌딩 꼭대기 위로 쏘는 캔버스 파티클(월드 좌표, 저장하지 않는다) */
-const FW = { until: 0, last: 0, acc: 0, rockets: [], sparks: [] };
+// popped: 이번 진행에서 터진 로켓의 마지막 위치(터지는 순간에도 한 번 그린다 — 예전 2D와 같은 모습)
+const FW = { until: 0, last: 0, acc: 0, rockets: [], sparks: [], popped: [] };
 function startFireworks(sec) { FW.until = Math.max(FW.until, performance.now() + sec * 1000); }
 function fireworksTopY() { return -Math.max(buildingHeight(), 1) * FH - FH * 1.7; } // 돔 지붕 위
-function drawFireworks(view) {
+// 진행(2D·3D 공용, 매 프레임 frame()에서 한 번): 로켓 쏘기·올리기·터뜨리기, 불똥 움직이기. 엔딩 카드가 닫히고
+// AFTER_CLOSE_SEC가 지나면 새 로켓을 쏘지 않고, 남은 파티클이 다 사라지면 멈춘다
+function stepFireworks() {
   const now = performance.now();
-  const on = UI.overlay === 'ending' || now < FW.until;
+  FW.popped.length = 0;
+  const on = !!G && (UI.overlay === 'ending' || now < FW.until);
   if (!on && !FW.rockets.length && !FW.sparks.length) { FW.last = 0; return; }
   const dt = FW.last ? Math.min(0.05, (now - FW.last) / 1000) : 0; FW.last = now;
   const y0 = fireworksTopY();
@@ -4659,15 +4715,12 @@ function drawFireworks(view) {
       FW.rockets.push({ x: rand(-2, GW + 2) * CW, y: y0, vy: -rand(150, 220), ty: y0 - rand(50, 230), hue: randInt(0, 359) });
     }
   }
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const vt = view.t - 20, vb = view.b + 20, vl = view.l - 20, vr = view.r + 20; // 화면 밖 파티클은 움직이기만 하고 그리지 않는다
   for (let i = FW.rockets.length - 1; i >= 0; i--) {
     const r = FW.rockets[i];
     r.y += r.vy * dt;
-    if (r.y > vt && r.y < vb && r.x > vl && r.x < vr) { ctx.fillStyle = `hsla(${r.hue},90%,75%,0.9)`; ctx.fillRect(r.x - 0.8, r.y, 1.6, 7); }
     if (r.y <= r.ty) {
       FW.rockets.splice(i, 1);
+      FW.popped.push(r);
       sfx('boom');
       const room = CONFIG.PARTICLES.SPARKS_MAX - FW.sparks.length;
       const n = Math.min(randInt(36, 60), room), sp = rand(45, 95);
@@ -4683,6 +4736,18 @@ function drawFireworks(view) {
     s.life -= dt; if (s.life <= 0) { FW.sparks.splice(i, 1); continue; }
     s.vx *= 1 - 1.2 * dt; s.vy = s.vy * (1 - 1.2 * dt) + 38 * dt;
     s.x += s.vx * dt; s.y += s.vy * dt;
+  }
+}
+function drawFireworks(view) {
+  if (!FW.rockets.length && !FW.sparks.length && !FW.popped.length) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const vt = view.t - 20, vb = view.b + 20, vl = view.l - 20, vr = view.r + 20; // 화면 밖 파티클은 그리지 않는다
+  const rocket = r => { if (r.y > vt && r.y < vb && r.x > vl && r.x < vr) { ctx.fillStyle = `hsla(${r.hue},90%,75%,0.9)`; ctx.fillRect(r.x - 0.8, r.y, 1.6, 7); } };
+  for (let i = FW.rockets.length - 1; i >= 0; i--) rocket(FW.rockets[i]);
+  for (const r of FW.popped) rocket(r);
+  for (let i = FW.sparks.length - 1; i >= 0; i--) {
+    const s = FW.sparks[i];
     if (s.y < vt || s.y > vb || s.x < vl || s.x > vr) continue;
     const a = s.life / s.max;
     ctx.fillStyle = `hsla(${s.hue},95%,${55 + 25 * a}%,${a})`;
@@ -6882,7 +6947,8 @@ function perfFrame(ts, tickMs, drawMs) {
     `틱 ${PERF.tickMs.toFixed(1)}ms · 그리기 ${PERF.drawMs.toFixed(1)}ms\n` +
     `사람 ${R.personMap.size} · 움직임 ${R.active.size + riding} (대기 ${waiting})\n` +
     `저장 ${(SAVE_INFO.bytes / 1024).toFixed(0)}KB · ${SAVE_INFO.ms.toFixed(0)}ms` +
-    (V3.on ? `\n3D 호출 ${V3.stats.calls} · 삼각형 ${V3.stats.tris.toLocaleString('ko-KR')} · 층 재생성 ${v3RebuiltLastSec()}/초` : '');
+    (V3.on ? `\n3D 호출 ${V3.stats.calls} · 삼각형 ${V3.stats.tris.toLocaleString('ko-KR')} · 층 재생성 ${v3RebuiltLastSec()}/초` +
+      `\n3D 스프라이트 ${V3.stats.sprites}/${CONFIG.V3.MAX_SPRITES} · 파티클 ${V3.stats.parts}/${CONFIG.V3.MAX_PARTICLES}` : '');
 }
 function applyPerfVisible() { $('perf').classList.toggle('hidden', !SETTINGS.perf); PERF.since = 0; PERF.frames = 0; }
 
@@ -6906,7 +6972,14 @@ const V3 = {
   sigAt: 0, burst: false, rebuilt: [],
   ptrs: new Map(), g: null, angMoved: false,
   vis: { f0: 1, f1: 1, any: false }, dist: 1000, skyKey: '',
-  w: 0, h: 0, dpr: 0, stats: { calls: 0, tris: 0 }, cars: null, carCap: 0,
+  w: 0, h: 0, dpr: 0, stats: { calls: 0, tris: 0, sprites: 0, parts: 0 }, cars: null, carCap: 0,
+  // 3D-2(사람·효과) — 모두 v3InitScene에서 한 번만 만들고 다시 쓴다
+  spr: null,      // 사람 스프라이트 { mesh, shadow, bub, attrs, battrs, n, nb }
+  pk: null,       // 주차된 차 { mesh, cap, at }
+  fx: null,       // 파티클 { add, norm, n, cap, scale }
+  fireLight: null,
+  sirenPool: null, // { fire: [], amb: [] } 소방차·구급차(필요할 때 만들어 다시 쓴다)
+  labels: [],     // 이번 프레임의 '+n' 글자 { x, y, z, text }
 };
 const V3_FAIL_MSG = '3D를 쓸 수 없어 2D로 봅니다';
 const V3_CORRIDOR = { lobby: true, floor: true, basement: true }; // 같은 종류끼리는 칸막이를 세우지 않는 통로
@@ -7103,6 +7176,10 @@ function v3InitScene() {
   V3.group = new T.Group(); scene.add(V3.group);
   v3EnsureCars(16);
   v3BuildEnv();
+  // 3D-2: 사람 스프라이트·주차된 차·효과(처음 한 번만)
+  v3InitSprites();
+  v3InitParked();
+  v3InitFx();
 }
 // 전망대 돔의 살(경선 12개·위선 3개, 반지름 1)
 function v3RibGeo() {
@@ -7587,7 +7664,7 @@ const v3P = {
     }
     if (fac.status === 'cleaning' || fac.status === 'cleanWait') v3Cart(bx0 - 14, -12, yf);
   },
-  parking(o) { // 주차선·바퀴 멈춤턱·기둥·P 표지(차는 다음 단계)
+  parking(o) { // 주차선·바퀴 멈춤턱·기둥·P 표지(주차된 차는 v3UpdateParked가 인스턴스로 그린다)
     const { X0, X1, W, yf, yc, D } = o, n = PK.SPACES, sw = W / n;
     for (let i = 0; i <= n; i++) v3B(X0 + i * sw - 0.5, X0 + i * sw + 0.5, yf, yf + 0.12, -D + 6, -4, '#e8c547');
     for (let i = 0; i < n; i++) { const cx = X0 + (i + 0.5) * sw; v3B(cx - 5, cx + 5, yf, yf + 1.2, -D + 6, -D + 8, '#c9ccd2'); }
@@ -7836,6 +7913,650 @@ function v3UpdateCars(env) {
   V3.mat.car.emissive.copy(V3.cCarGlow).multiplyScalar(env.dark * 0.45); // 밤에는 칸 안 조명
 }
 
+/* =====================================================================
+ * 3D-2: 사람(2D 빌보드 스프라이트)·주차된 차·효과(화재·소화 분사·사이렌·불꽃놀이)
+ *  모든 메시·텍스처·geometry는 v3InitScene에서 한 번만 만들고, 매 프레임 인스턴스 속성만 고쳐 쓴다.
+ *  사람 위치는 2D와 같은 함수(eachOccupant·eachWaiter·walkerSpot·eachWorker·climberPos)를 쓴다.
+ * ===================================================================== */
+/* ---------- 스프라이트 아틀라스: 코드로 픽셀을 찍는다(이미지 파일 없음) ----------
+ *  프레임(8칸 × 2줄, 한 칸 SPRITE_PX): 0 서기, 1~4 걷기, 5 눕기(쓰러짐·치료), 6 가방 든 서기, 7~10 가방 든 걷기,
+ *                                     11 '…' 말풍선(노랑), 12 '!' 말풍선(빨강), 13 쓰러짐 십자
+ *  표시 색 약속(셰이더 V3_SPR_FS와 같다) — 알파 255 텍셀 가운데
+ *    빨강 채널만 > 0 → 옷, 초록만 > 0 → 피부, 파랑만 > 0 → 머리. 값은 음영: 값/255 × 1.25배(204 = 원래 색)
+ *    그 밖(채널 둘 이상이거나 검정) → 고정색(외곽선·다리·신발·가방·말풍선)
+ *  알파 128 텍셀 = 발밑 그림자(그림자 메시만 반투명으로 그린다), 알파 0 = 빈칸 */
+const SPR = { STAND: 0, WALK: 1, LIE: 5, CASE: 6, CASE_WALK: 7, DOTS: 11, BANG: 12, CROSS: 13, COLS: 8, ROWS: 2 };
+const SPR_C = {
+  CL: [230, 0, 0], CB: [204, 0, 0], CD: [150, 0, 0],   // 옷: 밝은 쪽·원래·어두운 쪽
+  SB: [0, 204, 0], SD: [0, 168, 0],                    // 피부
+  HB: [0, 0, 204], HL: [0, 0, 250], HD: [0, 0, 160],   // 머리
+  OUT: [27, 29, 42], LEG: [45, 49, 66], LEG2: [34, 37, 52], SHOE: [29, 31, 36], EYE: [27, 29, 42],
+  CASE: [139, 90, 43], CASE_D: [104, 64, 30], HANDLE: [58, 42, 26],
+  YEL: [255, 210, 63], RED: [229, 56, 59], WHITE: [255, 255, 255], DOT: [90, 69, 0],
+};
+function v3DrawFrame(img, IW, ox, oy, PW, PH, fr) {
+  const body = new Uint8ClampedArray(PW * PH * 4), shadow = new Uint8Array(PW * PH);
+  const set = (x, y, col) => {
+    if (x < 0 || y < 0 || x >= PW || y >= PH) return;
+    const o = (y * PW + x) * 4; body[o] = col[0]; body[o + 1] = col[1]; body[o + 2] = col[2]; body[o + 3] = 255;
+  };
+  const rect = (x0, y0, x1, y1, col) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, col); }; // 양 끝 포함
+  const shade = (cx, cy, rx, ry) => {
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) shadow[y * PW + x] = 1;
+    }
+  };
+  const round = (x0, y0, x1, y1, col) => { rect(x0, y0, x1, y1, col); for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) body[(y * PW + x) * 4 + 3] = 0; };
+  const C = SPR_C;
+  const person = (walk, withCase) => { // walk: -1 서기, 0~3 걷기 단계
+    const bob = walk === 1 || walk === 3 ? -1 : 0;
+    shade(16, 46.6, 9, 1.8);
+    // 다리(먼 다리 → 가까운 다리 순서)·신발
+    const leg = (x0, col, lift) => { rect(x0, 39 + bob, x0 + 2, 44 - lift, col); rect(x0, 45 - lift, x0 + 3, 46 - lift, C.SHOE); };
+    if (walk === 0) { leg(10, C.LEG2, 0); leg(19, C.LEG, 0); }
+    else if (walk === 2) { leg(19, C.LEG2, 0); leg(10, C.LEG, 0); }
+    else if (walk === 1) { leg(14, C.LEG2, 2); leg(16, C.LEG, 0); }
+    else if (walk === 3) { leg(16, C.LEG2, 0); leg(14, C.LEG, 2); }
+    else { leg(12, C.LEG2, 0); leg(17, C.LEG, 0); }
+    // 팔(걸을 때 앞뒤로 흔든다: 한쪽이 1px 올라간다)
+    const swingL = walk === 0 ? -1 : walk === 2 ? 1 : 0;
+    const arm = (x0, dy, col) => { rect(x0, 27 + bob + dy, x0 + 1, 35 + bob + dy, col); rect(x0, 36 + bob + dy, x0 + 1, 37 + bob + dy, C.SB); };
+    arm(8, swingL, C.CD);
+    // 몸통(왼쪽 밝게, 오른쪽·아래 어둡게)
+    round(10, 26 + bob, 21, 39 + bob, C.CB);
+    rect(10, 27 + bob, 12, 38 + bob, C.CL); rect(19, 27 + bob, 21, 38 + bob, C.CD); rect(11, 39 + bob, 20, 39 + bob, C.CD);
+    rect(14, 25 + bob, 17, 26 + bob, C.SD); // 목
+    if (withCase) { // 여행 가방(오른손)
+      rect(24, 36, 29, 45, C.CASE); rect(24, 36, 29, 36, C.CASE_D); rect(26, 37, 27, 44, C.CASE_D);
+      rect(25, 34, 28, 34, C.HANDLE); set(25, 35, C.HANDLE); set(28, 35, C.HANDLE); set(25, 46, C.SHOE); set(28, 46, C.SHOE);
+      rect(22, 27 + bob, 23, 34 + bob, C.CB); rect(22, 35 + bob, 24, 36 + bob, C.SB);
+    } else arm(22, -swingL, C.CB);
+    // 머리(2.5등신 — 큰 머리, 오른쪽을 보는 3/4 모습)
+    const cx = 16, cy = 17 + bob, r = 8;
+    for (let y = cy - r - 1; y <= cy + r; y++) for (let x = cx - r - 1; x <= cx + r; x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      if (dx * dx + dy * dy > r * r) continue;
+      let col = dx > 3 && dy > 0 ? C.SD : C.SB;
+      const hair = dy < -1.5 || (dx < -4.5 && dy < 4) || (dy < 0 && dx < 3 && x % 3 !== 0);
+      if (hair) {
+        col = dx < -6 ? C.HD : C.HB;
+        const hx = dx + 3, hy = dy + 5.5; if (hx * hx + hy * hy < 4) col = C.HL;
+      }
+      set(x, y, col);
+    }
+    rect(18, cy + 1, 18, cy + 2, C.EYE); rect(21, cy + 1, 21, cy + 2, C.EYE); // 눈
+  };
+  const bubble = (col) => { // 꼬리 달린 둥근 말풍선(아래 가운데)
+    round(9, 33, 22, 42, col);
+    rect(11, 43, 13, 43, col); rect(11, 44, 12, 44, col); set(11, 45, col);
+  };
+  if (fr === SPR.STAND) person(-1, false);
+  else if (fr >= SPR.WALK && fr < SPR.WALK + 4) person(fr - SPR.WALK, false);
+  else if (fr === SPR.CASE) person(-1, true);
+  else if (fr >= SPR.CASE_WALK && fr < SPR.CASE_WALK + 4) person(fr - SPR.CASE_WALK, true);
+  else if (fr === SPR.LIE) { // 누운 사람(머리 왼쪽 — 2D와 같다)
+    shade(16, 46.6, 14, 1.6);
+    rect(24, 41, 29, 45, C.LEG); rect(30, 40, 31, 45, C.SHOE);
+    round(12, 39, 24, 46, C.CB); rect(12, 39, 24, 39, C.CL); rect(12, 46, 24, 46, C.CD);
+    for (let y = 35; y <= 47; y++) for (let x = 1; x <= 14; x++) {
+      const dx = x + 0.5 - 7.5, dy = y + 0.5 - 41.5;
+      if (dx * dx + dy * dy > 30) continue;
+      set(x, y, dx < -0.5 ? C.HB : dy > 2 ? C.SD : C.SB);
+    }
+    rect(9, 41, 10, 41, C.EYE); // 감은 눈
+  } else if (fr === SPR.DOTS) { bubble(C.YEL); for (const x of [11, 15, 19]) rect(x, 37, x + 1, 38, C.DOT); }
+  else if (fr === SPR.BANG) { bubble(C.RED); rect(15, 35, 16, 38, C.WHITE); rect(15, 40, 16, 41, C.WHITE); }
+  else if (fr === SPR.CROSS) { round(10, 34, 21, 45, C.WHITE); rect(15, 36, 16, 43, C.RED); rect(12, 39, 19, 40, C.RED); }
+  // 합치기: 몸 → 1px 외곽선(몸 바깥 4방향 이웃) → 그림자(알파 128)
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+    const i = y * PW + x, o = i * 4, d = ((oy + y) * IW + ox + x) * 4;
+    if (body[o + 3]) { img[d] = body[o]; img[d + 1] = body[o + 1]; img[d + 2] = body[o + 2]; img[d + 3] = 255; continue; }
+    const nb = (xx, yy) => xx >= 0 && yy >= 0 && xx < PW && yy < PH && body[(yy * PW + xx) * 4 + 3] > 0;
+    if (nb(x - 1, y) || nb(x + 1, y) || nb(x, y - 1) || nb(x, y + 1)) { img[d] = C.OUT[0]; img[d + 1] = C.OUT[1]; img[d + 2] = C.OUT[2]; img[d + 3] = 255; continue; }
+    if (shadow[i]) { img[d] = 0; img[d + 1] = 0; img[d + 2] = 0; img[d + 3] = 128; }
+  }
+}
+function v3MakeAtlas() {
+  const PW = CONFIG.V3.SPRITE_PX[0], PH = CONFIG.V3.SPRITE_PX[1], W = PW * SPR.COLS, H = PH * SPR.ROWS;
+  const cvs = document.createElement('canvas'); cvs.width = W; cvs.height = H;
+  const c2 = cvs.getContext('2d'), img = c2.createImageData(W, H);
+  for (let i = 0; i < SPR.COLS * SPR.ROWS; i++) v3DrawFrame(img.data, W, (i % SPR.COLS) * PW, Math.floor(i / SPR.COLS) * PH, PW, PH, i);
+  c2.putImageData(img, 0, 0);
+  return cvs;
+}
+
+/* ---------- 스프라이트 셰이더: 원통형 빌보드(Y축으로만 돌아 카메라를 본다) ----------
+ *  인스턴스 속성: iPos(발 위치), iData(x 프레임, y 좌우 뒤집기, z 밝기), iCloth·iSkin·iHair(sRGB 0~1).
+ *  빛 계산 없이 색 × 밝기를 그대로 쓴다(2D와 같은 색). alphaTest처럼 잘라 내고 depthWrite는 켠다 */
+const V3_SPR_VS = `
+attribute vec3 iPos;
+attribute vec4 iData;
+attribute vec3 iCloth;
+attribute vec3 iSkin;
+attribute vec3 iHair;
+uniform vec2 uSize;
+uniform vec2 uGrid;
+uniform vec2 uInset;
+varying vec2 vUv;
+varying vec3 vCloth;
+varying vec3 vSkin;
+varying vec3 vHair;
+varying float vBright;
+void main() {
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  right.y = 0.0;
+  float rl = length(right);
+  right = rl > 0.0001 ? right / rl : vec3(1.0, 0.0, 0.0);
+  vec3 wp = iPos + right * (position.x * uSize.x) + vec3(0.0, position.y * uSize.y, 0.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  float fr = floor(iData.x + 0.5);
+  float row = floor((fr + 0.5) / uGrid.x);
+  float col = fr - row * uGrid.x;
+  float u = iData.y > 0.5 ? 1.0 - uv.x : uv.x;
+  u = uInset.x + u * (1.0 - 2.0 * uInset.x);
+  float v = uInset.y + uv.y * (1.0 - 2.0 * uInset.y);
+  vUv = vec2((col + u) / uGrid.x, 1.0 - (row + 1.0 - v) / uGrid.y);
+  vCloth = iCloth; vSkin = iSkin; vHair = iHair; vBright = iData.z;
+}`;
+const V3_SPR_FS = `
+uniform sampler2D uMap;
+varying vec2 vUv;
+varying vec3 vCloth;
+varying vec3 vSkin;
+varying vec3 vHair;
+varying float vBright;
+void main() {
+  vec4 t = texture2D(uMap, vUv);
+#ifdef SHADOW_PASS
+  if (t.a < 0.25 || t.a > 0.75) discard;
+  gl_FragColor = vec4(0.0, 0.0, 0.0, 0.3);
+#else
+  if (t.a < 0.75) discard;
+  vec3 c = t.rgb;
+  const float E = 0.02;
+  if (c.g < E && c.b < E && c.r > E) c = vCloth * (c.r * 1.25);
+  else if (c.r < E && c.b < E && c.g > E) c = vSkin * (c.g * 1.25);
+  else if (c.r < E && c.g < E && c.b > E) c = vHair * (c.b * 1.25);
+  gl_FragColor = vec4(min(c, vec3(1.0)) * vBright, 1.0);
+#endif
+}`;
+const V3_SPR_ATTRS = [['iPos', 3], ['iData', 4], ['iCloth', 3], ['iSkin', 3], ['iHair', 3]];
+// 인스턴스 버퍼의 앞쪽 count개만 GPU에 올린다(three r160: addUpdateRange, 예전 판: updateRange)
+function v3MarkRange(attr, count) {
+  if (attr.addUpdateRange) { attr.clearUpdateRanges(); attr.addUpdateRange(0, count * attr.itemSize); }
+  else attr.updateRange = { offset: 0, count: count * attr.itemSize };
+  attr.needsUpdate = true;
+}
+function v3InitSprites() {
+  const T = V3.T, C = CONFIG.V3, cap = Math.max(1, C.MAX_SPRITES | 0), PW = C.SPRITE_PX[0], PH = C.SPRITE_PX[1], U = C.SPRITE_UNIT;
+  const tex = new T.CanvasTexture(v3MakeAtlas());
+  tex.magFilter = T.NearestFilter; tex.minFilter = T.NearestFilter; tex.generateMipmaps = false;
+  tex.premultiplyAlpha = false; tex.needsUpdate = true; // 표시 색을 그대로(색 공간 변환 없음)
+  const uniforms = {
+    uMap: { value: tex }, uSize: { value: new T.Vector2(PW * U, PH * U) },
+    uGrid: { value: new T.Vector2(SPR.COLS, SPR.ROWS) }, uInset: { value: new T.Vector2(0.5 / PW, 0.5 / PH) },
+  };
+  const mat = new T.ShaderMaterial({ uniforms, vertexShader: V3_SPR_VS, fragmentShader: V3_SPR_FS, side: T.DoubleSide });
+  const smat = new T.ShaderMaterial({ uniforms, vertexShader: V3_SPR_VS, fragmentShader: V3_SPR_FS, side: T.DoubleSide,
+    defines: { SHADOW_PASS: 1 }, transparent: true, depthWrite: false });
+  const mk = () => {
+    const g = new T.PlaneGeometry(1, 1); g.translate(0, 0.5, 0); g.deleteAttribute('normal'); // 아래 가운데 = 발
+    const a = {};
+    for (const [name, size] of V3_SPR_ATTRS) {
+      const at = new T.InstancedBufferAttribute(new Float32Array(cap * size), size);
+      at.setUsage(T.DynamicDrawUsage); g.setAttribute(name, at); a[name] = at;
+    }
+    return { g, a };
+  };
+  const P = mk(), B = mk();
+  const inst = (geo, m, order) => {
+    const o = new T.InstancedMesh(geo, m, cap); o.count = 0; o.frustumCulled = false; o.renderOrder = order; V3.scene.add(o); return o;
+  };
+  V3.spr = {
+    cap, n: 0, nb: 0, a: P.a, b: B.a,
+    mesh: inst(P.g, mat, 0),     // 사람
+    shadow: inst(P.g, smat, 1),  // 발밑 그림자(같은 geometry·속성을 함께 쓴다)
+    bub: inst(B.g, mat, 0),      // 말풍선(같은 텍스처·재질)
+    rgb: new Map(),
+    cloth: CLOTHES.map(h => hexRgb(h).map(v => v / 255)), skin: SKINS.map(h => hexRgb(h).map(v => v / 255)), hair: HAIR.map(h => hexRgb(h).map(v => v / 255)),
+  };
+  V3.sprays = [];
+}
+function v3Rgb01(hex) { const S = V3.spr; let c = S.rgb.get(hex); if (!c) { c = hexRgb(hex).map(v => v / 255); S.rgb.set(hex, c); } return c; }
+function v3Jit(p) { return (hash3(p.id | 0, 17, 3) - 0.5) * CONFIG.V3.Z_JITTER; }
+function v3WalkFrame(p, base) { return base + (Math.floor((p.walkPhase || 0) / (Math.PI * 2) * 4) & 3); }
+// 사람 하나를 넣는다(상한이면 false). ci: p가 없을 때 쓰는 색 번호(2D와 같다)
+function v3Spr(x, y, z, frame, flip, p, ci, bright) {
+  const S = V3.spr; if (S.n >= S.cap) return false;
+  const i = S.n++, a = S.a;
+  const k = p ? (p.color | 0) : (ci | 0), cl = personCloth(p);
+  const c = cl ? v3Rgb01(cl) : S.cloth[k % S.cloth.length], s = S.skin[(k >> 3) % S.skin.length], h = S.hair[(k >> 1) % S.hair.length];
+  let o = i * 3;
+  a.iPos.array[o] = x; a.iPos.array[o + 1] = y; a.iPos.array[o + 2] = z;
+  a.iCloth.array[o] = c[0]; a.iCloth.array[o + 1] = c[1]; a.iCloth.array[o + 2] = c[2];
+  a.iSkin.array[o] = s[0]; a.iSkin.array[o + 1] = s[1]; a.iSkin.array[o + 2] = s[2];
+  a.iHair.array[o] = h[0]; a.iHair.array[o + 1] = h[1]; a.iHair.array[o + 2] = h[2];
+  o = i * 4;
+  a.iData.array[o] = frame; a.iData.array[o + 1] = flip ? 1 : 0; a.iData.array[o + 2] = bright; a.iData.array[o + 3] = 0;
+  return true;
+}
+function v3Bub(x, y, z, frame) {
+  const S = V3.spr; if (S.nb >= S.cap) return;
+  const i = S.nb++, b = S.b, o = i * 3, o4 = i * 4;
+  b.iPos.array[o] = x; b.iPos.array[o + 1] = y; b.iPos.array[o + 2] = z;
+  b.iData.array[o4] = frame; b.iData.array[o4 + 1] = 0; b.iData.array[o4 + 2] = 1; b.iData.array[o4 + 3] = 0;
+}
+// 머리 위 스트레스 말풍선(2D drawStressBubble과 같은 기준). 확대 조건은 부르는 쪽에서 본다
+function v3StressBub(p, x, y, z) {
+  const s = curStress(p); if (s < SC.SHOW_DOTS) return;
+  const C = CONFIG.V3;
+  v3Bub(x + C.BUBBLE_DX, y + C.BUBBLE_DY, z + 0.6, s >= SC.SHOW_BANG ? SPR.BANG : SPR.DOTS);
+}
+// 스프라이트 밝기: 지하·불 켜진 곳 1, 밤에 불 꺼진 방과 거리는 어둠(computeEnv)만큼 어둡게
+function v3PlaceBright(f, cx, dark) { // cx: 칸 단위 x
+  if (dark < 0.01 || f <= 0) return 1;
+  const C = CONFIG.V3;
+  if (cx < 0 || cx >= GW) return 1 - C.STREET_DIM * dark;
+  const fac = facAt(f, Math.floor(cx));
+  if (!fac) return 1 - C.STREET_DIM * dark;
+  return v3Lit(fac) ? 1 : 1 - C.NIGHT_DIM * dark;
+}
+function v3StreetY(x) { // 땅 밖 거리: 인도 윗면 / 도로 윗면
+  const LW = GW * CW, d = x < 0 ? -x : x - LW;
+  return d <= CONFIG.V3.STREET.SIDEWALK ? 1.4 : 0.3;
+}
+// 방 안 사람 콜백(eachOccupant) — 매 프레임 클로저를 만들지 않으려고 상태는 V3P에 둔다
+const V3P = { br: 1, bub: false, z: 0 };
+function v3OccCb(p, px, py, pose) {
+  const C = CONFIG.V3, Y = -py, z = V3P.z + v3Jit(p);
+  if (pose === POSE_STAND) {
+    if (!v3Spr(px, Y, z, SPR.STAND, hash3(p.id | 0, 1, 2) < 0.5, p, 0, V3P.br)) return;
+    if (V3P.bub) v3StressBub(p, px, Y, z);
+    return;
+  }
+  if (!v3Spr(px, Y, z, SPR.LIE, false, p, 0, V3P.br)) return;
+  if (pose === POSE_COLLAPSED) v3Bub(px - 2, Y + C.CROSS_DY, z + 0.6, SPR.CROSS);
+}
+const V3Q = { x: 0, y: 0, f: 0, br: 1, dark: 0, bub: false, n: 0 };
+function v3WaitCb(p, px, yb, side) {
+  const Y = -yb, z = -CONFIG.V3.ROOM_DEPTH * CONFIG.V3.WALK_Z + v3Jit(p);
+  if (!v3Spr(px, Y, z, p.role === 'guest' ? SPR.CASE : SPR.STAND, side > 0, p, 0, v3PlaceBright(V3Q.f, px / CW, V3Q.dark))) return;
+  if (V3Q.bub) v3StressBub(p, px, Y, z);
+  V3Q.x = px; V3Q.y = Y; V3Q.n++;
+}
+// 매 프레임: 보이는 층(여유 포함)의 사람을 인스턴스로 넣는다. 순서 = 우선순위(상한을 넘으면 뒤쪽이 빠진다)
+//  걷기·계단 → 엘리베이터 탑승자 → 대기 줄 → 일하는 직원 → 방 안 사람(많이 축소하면 뺀다)
+function v3UpdatePeople(env) {
+  const S = V3.spr, C = CONFIG.V3, D = C.ROOM_DEPTH;
+  S.n = 0; S.nb = 0; V3.sprays.length = 0;
+  if (V3.vis.any && G) {
+    const M = C.CULL_MARGIN, f0 = V3.vis.f0 - M, f1 = V3.vis.f1 + M;
+    const lod = cam.zoom < CONFIG.LOD_ZOOM, bub = !lod && cam.zoom >= SC.BUBBLE_MIN_ZOOM;
+    const dark = env.dark, zW = -D * C.WALK_Z, LW = GW * CW;
+    // 1) 걷기·계단(계단은 climberPos를 따라 비스듬히)
+    const w = WALK_SPOT;
+    for (const p of R.active) {
+      if (S.n >= S.cap) break;
+      if (!walkerSpot(p, w)) continue;
+      if (w.climb ? (w.f + 1 < f0 || w.f > f1) : (w.f < f0 || w.f > f1)) continue;
+      let Y = -w.y;
+      if (!w.climb && w.f === 1 && (w.x < 0 || w.x > LW)) Y = v3StreetY(w.x);
+      const z = zW + v3Jit(p);
+      v3Spr(w.x, Y, z, v3WalkFrame(p, p.role === 'guest' ? SPR.CASE_WALK : SPR.WALK), p.dirX < 0, p, 0, v3PlaceBright(w.f, w.x / CW, dark));
+      if (bub) v3StressBub(p, w.x, Y, z);
+    }
+    // 2) 엘리베이터 탑승자: 칸 앞쪽에 최대 RIDERS_SHOW명, 넘으면 칸 위에 '+n'(가까이 확대했을 때만)
+    for (const e of R.elevators) {
+      if (S.n >= S.cap) break;
+      const pos = e.cars.map(c => carPosition(e, c)), cw = e.w * CW - 8, ch = FH - 7;
+      for (let ci = 0; ci < pos.length; ci++) {
+        const c = e.cars[ci], ps = pos[ci], nr = c.riders.length;
+        if (!nr || ps < f0 - 1 || ps > f1 + 1) continue;
+        let k = 0; for (let j = 0; j < ci; j++) if (Math.abs(pos[j] - ps) < 0.6) k++; // v3UpdateCars와 같은 어긋남
+        const cx = (e.x + e.w / 2) * CW + k * 3, yb = (ps - 1) * FH + 3, z = -D * 0.25 + k * 3 + 1.5;
+        const show = Math.min(nr, C.RIDERS_SHOW);
+        for (let i = 0; i < show; i++) {
+          const p = R.personMap.get(c.riders[i]);
+          const px = cx - cw / 2 + (i + 0.5) * cw / show;
+          if (!v3Spr(px, yb, z + (i % 2) * 0.8, p && p.role === 'guest' ? SPR.CASE : SPR.STAND, p ? hash3(p.id | 0, 3, 9) < 0.5 : i % 2 === 1, p, i, 1)) break;
+        }
+        if (nr > show && bub) V3.labels.push({ x: cx, y: yb + ch + 5, z, text: '+' + (nr - show) });
+      }
+    }
+    // 3) 대기 줄: 2D처럼 옆으로 늘어서되 QUEUE_SHOW명까지, 나머지는 줄 끝 위에 '+n'
+    V3Q.dark = dark; V3Q.bub = bub;
+    for (const e of R.elevators) {
+      if (S.n >= S.cap) break;
+      for (const k in e.waiting) {
+        const f = Number(k);
+        if (f < f0 || f > f1 || !e.waiting[k].length) continue;
+        V3Q.f = f; V3Q.n = 0;
+        const total = eachWaiter(e, k, C.QUEUE_SHOW, v3WaitCb);
+        if (total > C.QUEUE_SHOW && V3Q.n && !lod) V3.labels.push({ x: V3Q.x, y: V3Q.y + 22, z: zW, text: '+' + (total - C.QUEUE_SHOW) });
+      }
+    }
+    // 4) 일하는 관리 직원(불 끄는 경비원은 소화 분사 위치를 남긴다)
+    eachWorker((p, job, px, py) => {
+      if (S.n >= S.cap || p.floor < f0 || p.floor > f1) return;
+      const Y = -py, z = zW + v3Jit(p);
+      v3Spr(px, Y, z, SPR.STAND, false, p, 0, v3PlaceBright(p.floor, px / CW, dark));
+      if (job.kind === 'fire') V3.sprays.push(px, Y, z);
+    });
+    // 5) 방 안 사람(많이 축소했을 때는 빼고 움직이는 사람만)
+    if (!lod) {
+      V3P.bub = bub; V3P.z = -D * C.ROOM_Z;
+      for (const [id, set] of R.occ) {
+        if (S.n >= S.cap) break;
+        if (!set.size) continue;
+        const fac = R.facMap.get(id); if (!fac || topOf(fac) < f0 || fac.floor > f1) continue;
+        V3P.br = fac.floor <= 0 || dark < 0.01 || v3Lit(fac) ? 1 : 1 - C.NIGHT_DIM * dark;
+        eachOccupant(fac, v3OccCb);
+      }
+    }
+  }
+  // 개수가 0이어도 보이게 둔다(그리는 것은 없지만 셰이더를 처음 한 번만 컴파일해 두려고)
+  S.mesh.count = S.shadow.count = S.n; S.bub.count = S.nb;
+  if (S.n) for (const [name] of V3_SPR_ATTRS) v3MarkRange(S.a[name], S.n);
+  if (S.nb) { v3MarkRange(S.b.iPos, S.nb); v3MarkRange(S.b.iData, S.nb); } // 말풍선은 색 바꾸기를 쓰지 않는다
+  V3.stats.sprites = S.n + S.nb;
+}
+
+/* ---------- 주차된 차: 로우폴리(차체·객실·바퀴 4개를 합친 geometry 하나) InstancedMesh ----------
+ *  지하 주차장이라 늘 같은 조명(발광 재질 + 면 방향 명암을 정점 색에 굽는다). 색은 2D drawCar와 같은 규칙 */
+function v3InitParked() {
+  const T = V3.T, t = V3.tmp;
+  v3Begin(0); VB3.ao = false; VB3.mode = 'under'; VB3.tint = CONFIG.V3.UNDER_TINT;
+  // 길이는 X(앞 = +X), 바닥 Y = 0. 차체는 흰색이라 인스턴스 색이 그대로 차 색이 된다
+  v3B(-8.5, 8.5, 1.3, 5.8, -4.6, 4.6, '#ffffff');
+  v3B(-4.6, 4.4, 5.8, 9.8, -4.1, 4.1, '#ffffff');
+  v3B(-4.1, 3.9, 6.3, 9.3, -4.25, 4.25, '#4e5862');  // 옆 유리(차 색과 곱해져 짙은 유리)
+  v3B(4.4, 4.6, 6.3, 9.3, -3.6, 3.6, '#4e5862');     // 앞 유리
+  v3B(8.5, 8.7, 3.6, 4.8, -3.6, 3.6, '#f0f0f0');     // 앞 범퍼 띠
+  for (const x of [-4.8, 4.8]) for (const z of [-3.9, 3.9]) {
+    t.e.set(Math.PI / 2, 0, 0); t.q.setFromEuler(t.e); t.p.set(x, 2.2, z); t.s.set(2.2, 1.6, 2.2);
+    t.m.compose(t.p, t.q, t.s); v3Prim(V3.G.cyl, t.m, '#1d1f24');
+  }
+  const geo = v3Merge(VB3.glow); VB3 = null;
+  V3.pk = { geo, mat: new T.MeshBasicMaterial({ vertexColors: true }), mesh: null, cap: 0, at: 0 };
+  v3EnsureParked(32);
+}
+function v3EnsureParked(n) {
+  const P = V3.pk; if (P.mesh && P.cap >= n) return;
+  const T = V3.T;
+  let cap = Math.max(32, P.cap); while (cap < n) cap *= 2;
+  if (P.mesh) { V3.scene.remove(P.mesh); P.mesh.dispose(); } // geometry·재질은 그대로 다시 쓴다
+  const m = new T.InstancedMesh(P.geo, P.mat, cap);
+  m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  for (let i = 0; i < cap; i++) m.setColorAt(i, V3.cWhite);
+  m.instanceColor.setUsage(T.DynamicDrawUsage);
+  m.count = 0; m.frustumCulled = false;
+  P.mesh = m; P.cap = cap; V3.scene.add(m);
+}
+function v3UpdateParked(now) {
+  const P = V3.pk, C = CONFIG.V3, D = C.ROOM_DEPTH, t = V3.tmp;
+  if (P.at && now - P.at < C.CAR_SYNC_MS && now >= P.at) return;
+  P.at = now;
+  let total = 0; for (const pk of R.parkings) total += (pk.slots || []).length;
+  v3EnsureParked(total);
+  const m = P.mesh; let n = 0;
+  t.e.set(0, -Math.PI / 2, 0); t.q.setFromEuler(t.e); t.s.set(1, 1, 1); // 앞(+X)이 건물 앞(+Z)을 보게: 주차선을 따라 세로로
+  for (const pk of R.parkings) {
+    const slots = pk.slots || [], sw = pk.w * CW / PK.SPACES, yb = (pk.floor - 1) * FH + C.SLAB;
+    for (let i = 0; i < slots.length && n < P.cap; i++) {
+      if (!slots[i]) continue;
+      const p = R.personMap.get(slots[i]);
+      t.p.set(pk.x * CW + (i + 0.5) * sw, yb, -D + 18);
+      t.m.compose(t.p, t.q, t.s);
+      m.setMatrixAt(n, t.m); m.setColorAt(n, v3Col(CAR_COLORS[(p ? p.color : i) % CAR_COLORS.length]));
+      n++;
+    }
+  }
+  m.count = n;
+  m.instanceMatrix.needsUpdate = true;
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+}
+
+/* ---------- 효과: 파티클(THREE.Points 둘 — 가산 혼합 / 보통 혼합), 화재 불빛, 사이렌 차량 ----------
+ *  화재·소화 분사·경광등 파티클은 시각만으로 정해진다(2D drawFires와 같은 방식, 상태를 남기지 않는다) —
+ *  불이 꺼지거나 시설이 철거되면 다음 프레임에 바로 사라진다. 불꽃놀이는 FW(2D와 같은 상태)를 그린다 */
+const V3_PT_VS = `
+attribute vec4 aCol;
+attribute float aSize;
+uniform float uScale;
+varying vec4 vCol;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 1.0, 160.0);
+  vCol = aCol;
+}`;
+const V3_PT_FS = `
+uniform sampler2D uMap;
+varying vec4 vCol;
+void main() {
+  float a = texture2D(uMap, gl_PointCoord).a * vCol.a;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vCol.rgb, a);
+}`;
+function v3SoftDot() { // 부드러운 원(가운데 불투명 → 가장자리 투명)
+  const cvs = document.createElement('canvas'); cvs.width = cvs.height = 64;
+  const c2 = cvs.getContext('2d'), g = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c2.fillStyle = g; c2.fillRect(0, 0, 64, 64);
+  return new V3.T.CanvasTexture(cvs);
+}
+function v3InitFx() {
+  const T = V3.T, C = CONFIG.V3, cap = Math.max(1, C.MAX_PARTICLES | 0);
+  const uMap = { value: v3SoftDot() }, uScale = { value: 1 };
+  const mkBuf = (blending, order) => {
+    const g = new T.BufferGeometry();
+    const pos = new T.BufferAttribute(new Float32Array(cap * 3), 3), col = new T.BufferAttribute(new Float32Array(cap * 4), 4), size = new T.BufferAttribute(new Float32Array(cap), 1);
+    for (const a of [pos, col, size]) a.setUsage(T.DynamicDrawUsage);
+    g.setAttribute('position', pos); g.setAttribute('aCol', col); g.setAttribute('aSize', size); g.setDrawRange(0, 0);
+    const mat = new T.ShaderMaterial({ uniforms: { uMap, uScale }, vertexShader: V3_PT_VS, fragmentShader: V3_PT_FS, transparent: true, depthWrite: false, blending });
+    const pts = new T.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = order;
+    V3.scene.add(pts);
+    return { g, pos, col, size, pts, n: 0 };
+  };
+  V3.fx = { cap, used: 0, uScale, N: mkBuf(T.NormalBlending, 5), A: mkBuf(T.AdditiveBlending, 6), hsl: [0, 0, 0] };
+  // 화재 불빛: 처음부터 하나만 넣어 두고 세기만 바꾼다(빛 개수가 바뀌면 셰이더를 다시 컴파일해 화면이 멈춘다)
+  const L = C.FIRE_LIGHT;
+  V3.fireLight = new T.PointLight(L.COLOR, 0, L.DIST, L.DECAY);
+  V3.fireLight.position.set(0, -1000, 0);
+  V3.scene.add(V3.fireLight);
+  // 사이렌 차량 재질(경광등은 모든 차가 같은 박자로 깜빡이므로 재질을 함께 쓴다)
+  V3.mat.lampL = new T.MeshBasicMaterial({ color: '#7a1010' });
+  V3.mat.lampRF = new T.MeshBasicMaterial({ color: '#ff3030' });
+  V3.mat.lampRA = new T.MeshBasicMaterial({ color: '#3a7bff' });
+  V3.sirenPool = { fire: [], amb: [] };
+  V3.sirenGeo = {};
+}
+// 파티클 하나(전체 상한 MAX_PARTICLES를 넘으면 false). 색은 sRGB 0~1(2D와 같은 색)
+function v3Pt(add, x, y, z, r, g, b, a, size) {
+  const F = V3.fx; if (F.used >= F.cap || a <= 0) return F.used < F.cap;
+  const B = add ? F.A : F.N, i = B.n++; F.used++;
+  const P = B.pos.array, Cc = B.col.array;
+  P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
+  Cc[i * 4] = r; Cc[i * 4 + 1] = g; Cc[i * 4 + 2] = b; Cc[i * 4 + 3] = a > 1 ? 1 : a;
+  B.size.array[i] = size;
+  return true;
+}
+function v3Hsl(h, s, l, out) { // h 0~360, s·l 0~1 → out [r, g, b] 0~1
+  h = ((h % 360) + 360) % 360 / 360;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = t => { t = t < 0 ? t + 1 : t > 1 ? t - 1 : t; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  out[0] = f(h + 1 / 3); out[1] = f(h); out[2] = f(h - 1 / 3);
+  return out;
+}
+// 불꽃놀이(FW): X = x, Y = -y, Z = 건물 조금 뒤. 엔딩 카메라(빌딩 꼭대기 위)에서 잘 보이게 크게
+function v3FireworksFx() {
+  const C = CONFIG.V3, Z = C.FW_Z, K = C.FW_SIZE, c = V3.fx.hsl;
+  const rocket = r => {
+    v3Hsl(r.hue, 0.9, 0.75, c);
+    v3Pt(true, r.x, -r.y, Z, c[0], c[1], c[2], 0.9, 3 * K);
+    v3Pt(true, r.x, -r.y - 4, Z, c[0], c[1], c[2], 0.45, 2 * K); // 꼬리
+  };
+  for (const r of FW.rockets) rocket(r);
+  for (const r of FW.popped) rocket(r);
+  for (const s of FW.sparks) {
+    const a = s.life / s.max;
+    v3Hsl(s.hue, 0.95, (55 + 25 * a) / 100, c);
+    if (!v3Pt(true, s.x, -s.y, Z, c[0], c[1], c[2], a, (2.4 + 2.4 * a) * K)) break;
+  }
+}
+// 화재: 타는 시설마다 불꽃(가산, 주황·노랑)·연기(보통, 회색이 위로 퍼지며 옅어짐)·튀는 불티
+function v3FireFx(t, f0, f1) {
+  const F = V3.fx, C = CONFIG.V3, D = C.ROOM_DEPTH, vis = [];
+  for (const inc of G.fires) for (const id of inc.facs) {
+    const fac = R.facMap.get(id); if (!fac || fac.fire == null) continue;
+    if (topOf(fac) + 2 < f0 || fac.floor > f1) continue;
+    vis.push(fac);
+  }
+  if (!vis.length) return;
+  let want = 0; for (const fac of vis) want += fac.w * ((topOf(fac) - fac.floor + 1) * 5 + 3 + 2);
+  const k = Math.min(1, (F.cap - F.used) / Math.max(1, want));
+  for (const fac of vis) {
+    const top = topOf(fac), x = fac.x * CW, w = fac.w * CW;
+    const nF = Math.max(2, Math.floor(fac.w * 5 * k)), nS = Math.max(1, Math.floor(fac.w * 3 * k)), nE = Math.max(1, Math.floor(fac.w * 2 * k));
+    for (let f = fac.floor; f <= top; f++) {
+      if (f < f0 || f > f1) continue;
+      const yb = (f - 1) * FH + C.SLAB;
+      for (let i = 0; i < nF; i++) {
+        const s = hash3(fac.id, i, f * 7 + 3), s2 = hash3(fac.id, i, f * 7 + 5), life = (t * (0.9 + s * 0.7) + s * 10) % 1;
+        const px = x + 2 + s * (w - 4) + Math.sin(t * 4 + i) * 1.5, py = yb + life * FH * 0.78, pz = -D * (0.12 + 0.78 * s2);
+        const size = ((1 - life) * 4.2 + 1) * 2.4;
+        if (life < 0.3) v3Pt(true, px, py, pz, 1, 0.9, 0.43, 0.95 - life, size);
+        else if (life < 0.6) v3Pt(true, px, py, pz, 1, 0.55, 0.12, 0.9 - life, size);
+        else v3Pt(true, px, py, pz, 0.88, 0.22, 0.18, 0.9 - life, size);
+      }
+    }
+    const ty = top * FH; // 연기는 맨 위층에서 피어올라 앞쪽으로 퍼진다
+    for (let i = 0; i < nS; i++) {
+      const s = hash3(fac.id, i, 91), s2 = hash3(fac.id, i, 93), life = (t * 0.28 + s * 5) % 1;
+      v3Pt(false, x + s * w + (s - 0.5) * 14 * life, ty - 6 + life * FH * 1.5, -D * (0.2 + 0.6 * s2) + life * 14,
+        0.22, 0.22, 0.24, 0.42 * (1 - life), (3 + life * 10) * 2.4);
+    }
+    for (let i = 0; i < nE; i++) { // 불티: 빠르게 솟으며 흔들리다 꺼진다
+      const s = hash3(fac.id, i, 57), s2 = hash3(fac.id, i, 59), life = (t * (0.6 + 0.5 * s) + s * 7) % 1;
+      const ff = fac.floor + Math.floor(s2 * (top - fac.floor + 1));
+      v3Pt(true, x + s * w + Math.sin(t * 3 + i * 1.7) * 6 * life, (ff - 1) * FH + 4 + life * FH * 1.6, -D * (0.1 + 0.5 * s2) + life * 6,
+        1, 0.78, 0.3, 1 - life, 1.8);
+    }
+  }
+}
+// 소화 분사: 불 끄는 경비원 앞(+X)으로 흰 파티클(v3UpdatePeople이 모은 위치)
+function v3SprayFx(t) {
+  const a = V3.sprays;
+  for (let j = 0; j + 2 < a.length; j += 3) {
+    const x = a[j], y = a[j + 1], z = a[j + 2];
+    for (let i = 0; i < 8; i++) {
+      const k = ((t / 0.4) + i / 8) % 1;
+      v3Pt(false, x + 5 + k * 18, y + 7 + Math.sin(k * 3) * 3, z + ((i % 3) - 1) * 1.6 * k, 0.92, 0.96, 1, 0.8 * (1 - k), 2 + k * 6);
+    }
+  }
+}
+// 화재 불빛: 불이 없으면 세기 0, 있으면 카메라가 보는 점에서 가장 가까운 타는 시설에서 깜빡인다
+function v3UpdateFireLight(t) {
+  const L = V3.fireLight, C = CONFIG.V3; let best = null, bd = Infinity;
+  if (G && G.fires.length) {
+    const tx = cam.x, ty = -cam.y;
+    for (const inc of G.fires) for (const id of inc.facs) {
+      const fac = R.facMap.get(id); if (!fac || fac.fire == null) continue;
+      const dx = (fac.x + fac.w / 2) * CW - tx, dy = (fac.floor - 0.5) * FH - ty, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = fac; }
+    }
+  }
+  if (!best) { L.intensity = 0; return; }
+  L.position.set((best.x + best.w / 2) * CW, (best.floor - 0.5) * FH, -C.ROOM_DEPTH * 0.3);
+  const flick = 0.72 + 0.18 * Math.sin(t * 13.1) * Math.sin(t * 7.7 + 1.3) + 0.1 * Math.sin(t * 23);
+  L.intensity = C.FIRE_LIGHT.INTENSITY * flick;
+}
+// 사이렌 차량(소방차·구급차) geometry — 길이는 X(앞 = +X), 바퀴 축은 Z, 바닥 Y = 0. 종류마다 한 번만 만든다
+function v3SirenGeo(kind) {
+  if (V3.sirenGeo[kind]) return V3.sirenGeo[kind];
+  const t = V3.tmp;
+  v3Begin(0); VB3.ao = false; VB3.mode = 'lam';
+  const wheel = (x, z, r) => { t.e.set(Math.PI / 2, 0, 0); t.q.setFromEuler(t.e); t.p.set(x, r, z); t.s.set(r, 2.4, r); t.m.compose(t.p, t.q, t.s); v3Prim(V3.G.cyl, t.m, '#1d1f24'); };
+  if (kind === 'fire') {
+    v3B(-27, 12, 2.5, 15, -8.5, 8.5, '#c62828');
+    v3B(12, 27, 2.5, 14, -8.5, 8.5, '#c62828');
+    v3B(19, 27.3, 8.5, 13, -7.8, 7.8, '#bee1f5');
+    v3B(-27.2, 27.2, 6, 7.2, -8.7, 8.7, '#f5d36b');
+    for (const z of [-3.5, 3.5]) v3B(-24, 10, 15, 16.2, z - 0.6, z + 0.6, '#e0e0e0'); // 사다리
+    for (let x = -22; x <= 8; x += 5) v3B(x - 0.4, x + 0.4, 15.2, 16, -3.5, 3.5, '#e0e0e0');
+    v3B(15, 23, 14, 14.8, -6.5, 6.5, '#33363d');
+    for (const x of [-18, -9, 18]) for (const z of [-7.6, 7.6]) wheel(x, z, 3.2);
+  } else {
+    v3B(-22, 10, 2.5, 17, -8, 8, '#f4f6f8');
+    v3B(10, 22, 2.5, 13, -8, 8, '#f4f6f8');
+    v3B(15, 22.3, 8, 12, -7.4, 7.4, '#bee1f5');
+    v3B(-22.2, 22.2, 7, 8.6, -8.2, 8.2, '#e53935');
+    for (const z of [-8.25, 8.25]) { v3B(-7, -5, 10, 15, z - 0.1, z + 0.1, '#e53935'); v3B(-8.5, -3.5, 11.5, 13.5, z - 0.1, z + 0.1, '#e53935'); }
+    v3B(5, 10, 17, 17.8, -6.5, 6.5, '#33363d');
+    for (const x of [-14, 14]) for (const z of [-7.2, 7.2]) wheel(x, z, 3);
+  }
+  const g = v3Merge(VB3.lam); VB3 = null;
+  V3.sirenGeo[kind] = g;
+  return g;
+}
+const V3_SIREN = { fire: { len: 54, lamp: [19, 15.6] }, amb: { len: 44, lamp: [7.5, 18.6] } }; // lamp: 경광등 위치(앞뒤 x, 높이)
+function v3SirenObj(kind, i) {
+  const pool = V3.sirenPool[kind];
+  if (pool[i]) return pool[i];
+  if (pool.length >= 4) return null; // 같은 종류 4대까지만
+  const T = V3.T, S = V3_SIREN[kind], g = new T.Group();
+  g.add(new T.Mesh(v3SirenGeo(kind), V3.mat.lam));
+  const lamp = (z, mat) => { const m = new T.Mesh(V3.G.box, mat); m.position.set(S.lamp[0], S.lamp[1], z); m.scale.set(4, 2, 5); g.add(m); };
+  lamp(-3, V3.mat.lampL); lamp(3, kind === 'fire' ? V3.mat.lampRF : V3.mat.lampRA);
+  g.rotation.y = -Math.PI / 2; // 앞(+X)이 건물 앞쪽(+Z)을 보게(도로는 Z 방향으로 뻗는다)
+  g.visible = false;
+  V3.scene.add(g);
+  const o = { g, kind };
+  pool.push(o);
+  return o;
+}
+// 사이렌: R.sirens(2D와 같은 시각 조건)에 맞춰 빌딩 오른쪽 도로에 세우고 경광등을 번갈아 켠다
+function v3SirenFx() {
+  const C = CONFIG.V3, LW = GW * CW, SW = C.STREET.SIDEWALK, ST = CONFIG.STREET_CELLS * CW;
+  const blink = Math.floor(performance.now() / 260) % 2;
+  V3.mat.lampL.color.set(blink ? '#ff3030' : '#7a1010');
+  V3.mat.lampRF.color.set(blink ? '#7a1010' : '#ff3030');
+  V3.mat.lampRA.color.set(blink ? '#7a1010' : '#3a7bff');
+  const used = { fire: 0, amb: 0 };
+  let zc = C.SIREN_Z; // 여러 대면 뒤(-Z)로 줄 선다
+  if (G) for (const s of R.sirens) {
+    if (G.time < s.from || G.time > s.until) continue;
+    const kind = s.kind === 'fire' ? 'fire' : 'amb', o = v3SirenObj(kind, used[kind]);
+    if (!o) continue;
+    used[kind]++;
+    const S = V3_SIREN[kind], x = LW + (SW + 1.5 + ST) / 2, z = zc - S.len / 2;
+    zc -= S.len + 10;
+    o.g.position.set(x, 0.3, z); o.g.visible = true;
+    // 경광등 빛 번짐(가산 파티클): 로컬 (lx, ly, ±3) → 월드 (x ∓ 3, y, z + lx)
+    const ly = 0.3 + S.lamp[1] + 1.5, lz = z + S.lamp[0];
+    if (blink) v3Pt(true, x + 3, ly, lz, 1, 0.16, 0.16, 0.8, 22);
+    else if (kind === 'fire') v3Pt(true, x - 3, ly, lz, 1, 0.16, 0.16, 0.8, 22);
+    else v3Pt(true, x - 3, ly, lz, 0.24, 0.47, 1, 0.8, 22);
+  }
+  for (const kind of ['fire', 'amb']) { const pool = V3.sirenPool[kind]; for (let i = used[kind]; i < pool.length; i++) pool[i].g.visible = false; }
+}
+function v3UpdateFx(env) {
+  const F = V3.fx, C = CONFIG.V3, M = C.CULL_MARGIN, t = performance.now() / 1000;
+  F.used = 0; F.A.n = 0; F.N.n = 0;
+  F.uScale.value = Math.max(1, V3.h) * Math.max(1, V3.dpr) * 0.5 / Math.tan(C.FOV * Math.PI / 360); // 화면 픽셀 크기 환산
+  v3FireworksFx();
+  v3SirenFx();
+  if (V3.vis.any && G && G.fires.length) v3FireFx(t, V3.vis.f0 - M, V3.vis.f1 + M);
+  v3SprayFx(t);
+  v3UpdateFireLight(t);
+  for (const B of [F.N, F.A]) {
+    B.g.setDrawRange(0, B.n); // 0개여도 보이게 둔다(불이 처음 날 때 셰이더 컴파일로 멈추지 않게)
+    if (B.n) { v3MarkRange(B.pos, B.n); v3MarkRange(B.col, B.n); v3MarkRange(B.size, B.n); }
+  }
+  V3.stats.parts = F.used;
+}
+
 /* ---------- 카메라·조명·하늘 ---------- */
 function v3UpdateCamera() {
   const C = CONFIG.V3, cmr = V3.camera, H = Math.max(1, VH);
@@ -7948,6 +8669,17 @@ function v3DrawOverlay() {
     ctx.fillStyle = 'rgba(10,14,30,0.55)'; ctx.fillText(label, p.x + 1, p.y + 1);
     ctx.fillStyle = f <= 0 ? 'rgba(255,226,180,0.92)' : 'rgba(255,255,255,0.88)'; ctx.fillText(label, p.x, p.y);
   }
+  // 엘리베이터 칸·대기 줄의 '+n'(v3UpdatePeople이 모은다)
+  if (V3.labels.length) {
+    ctx.font = 'bold 11px -apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const L of V3.labels) {
+      const p = worldToScreen3D(L.x, L.y, L.z);
+      if (p.z > 1 || p.x < -20 || p.x > VW + 20 || p.y < -20 || p.y > VH + 20) continue;
+      const tw = ctx.measureText(L.text).width + 8;
+      ctx.fillStyle = 'rgba(20,26,44,0.82)'; rr(ctx, p.x - tw / 2, p.y - 8, tw, 16, 6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(L.text, p.x, p.y + 0.5);
+    }
+  }
 }
 function v3Render(ts) {
   if (document.hidden || !V3.renderer) return; // 페이지가 숨겨지면 그리지 않는다
@@ -7963,6 +8695,10 @@ function v3Render(ts) {
     v3Sync(ts, env);
     v3UpdateEnv(env);
     v3UpdateCars(env);
+    V3.labels.length = 0;
+    v3UpdatePeople(env);
+    v3UpdateParked(ts);
+    v3UpdateFx(env);
     r.render(V3.scene, V3.camera);
     V3.stats.calls = r.info.render.calls; V3.stats.tris = r.info.render.triangles;
     v3DrawOverlay();
@@ -8069,6 +8805,7 @@ function frame(ts) {
     }
     const t1 = performance.now();
     resizeIfNeeded();
+    stepFireworks(); // 불꽃놀이는 보기와 상관없이 진행한다(그리기는 2D·3D가 따로)
     if (V3.on) v3Render(ts); // 3D 보기 중에는 2D 그리기 함수를 부르지 않는다
     else render(ts);
     const t2 = performance.now();
