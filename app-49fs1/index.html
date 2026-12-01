@@ -35,20 +35,23 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 #money{flex:1;text-align:right;font-size:16px;}
 #money.neg{color:var(--bad);}
 #pop{color:var(--muted);}
-#date{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+#date{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;}
 #date .we{color:#ff8f8f;}
 #clock{min-width:44px;}
+#clock .ff{color:#9fc3ff;font-size:12px;margin-left:3px;}
 
 .btn{
   min-width:44px;min-height:44px;border:0;border-radius:10px;background:var(--panel2);color:var(--text);
   font-size:15px;font-weight:600;font-family:inherit;padding:0 12px;cursor:pointer;touch-action:manipulation;
 }
-.btn:active{filter:brightness(1.25);}
+.btn{transition:transform .08s ease-out;}
+.btn:active{filter:brightness(1.25);transform:scale(.95);}
+.btn:disabled:active{transform:none;}
 .btn.on{background:var(--accent);color:#1b1b1b;}
 .btn.danger{background:var(--bad);color:#fff;}
 .btn.primary{background:var(--ok);color:#06240f;}
 .btn:disabled{opacity:.45;}
-.seg{display:flex;gap:4px;}
+.seg{display:flex;gap:3px;flex:none;}
 .seg .btn{padding:0;width:44px;font-size:14px;}
 
 /* 가운데 캔버스 */
@@ -59,12 +62,18 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
   background:rgba(15,20,38,.82);color:#fff;font-size:13px;padding:7px 12px;border-radius:999px;
   pointer-events:none;text-align:center;
 }
-#toast{
-  position:absolute;top:48px;left:50%;transform:translateX(-50%);max-width:92%;
-  background:rgba(15,20,38,.92);color:#fff;font-size:15px;font-weight:700;padding:9px 16px;border-radius:12px;
-  pointer-events:none;opacity:0;transition:opacity .25s;text-align:center;white-space:pre-line;line-height:1.45;
+/* 알림: 최대 3개까지 위에서부터 쌓는다 */
+#toasts{
+  position:absolute;top:48px;left:50%;transform:translateX(-50%);width:92%;z-index:4;
+  display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;
 }
-#toast.show{opacity:1;}
+.toast{
+  max-width:100%;background:rgba(15,20,38,.92);color:#fff;font-size:15px;font-weight:700;padding:9px 16px;border-radius:12px;
+  opacity:0;transition:opacity .25s;text-align:center;white-space:pre-line;line-height:1.45;
+  max-height:40vh;overflow:hidden;
+}
+.toast.show{opacity:1;}
+.toast + .toast{font-size:14px;}
 #fireBar{
   position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:94%;z-index:3;
   min-height:44px;border:0;border-radius:999px;background:rgba(200,40,30,.95);color:#fff;font-size:15px;font-weight:800;
@@ -73,9 +82,9 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 }
 @keyframes firePulse{0%,100%{background:rgba(200,40,30,.95);}50%{background:rgba(235,95,30,.98);}}
 #stage.fire #hint{top:60px;}
-#stage.fire #toast{top:100px;}
-#toast.good{color:#8ff0b4;}
-#toast.bad{color:#ff9d9f;}
+#stage.fire #toasts{top:100px;}
+.toast.good{color:#8ff0b4;}
+.toast.bad{color:#ff9d9f;}
 
 #buildBar{
   position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;background:rgba(20,25,45,.94);
@@ -211,6 +220,40 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 .confetti{position:absolute;top:-20px;width:8px;height:12px;border-radius:2px;z-index:1;pointer-events:none;animation:fall linear forwards;}
 @keyframes fall{0%{transform:translate3d(0,0,0) rotate(0);opacity:1;}100%{transform:translate3d(var(--dx),110vh,0) rotate(720deg);opacity:.85;}}
 
+/* 튜토리얼 — 말풍선만 누를 수 있고, 나머지 화면은 그대로 조작한다 */
+#tut{position:fixed;left:0;top:0;right:0;bottom:0;z-index:19;pointer-events:none;}
+#tutRing{
+  position:fixed;border:3px solid #ffd24a;border-radius:12px;pointer-events:none;
+  box-shadow:0 0 0 4px rgba(255,210,74,.3),0 0 18px rgba(255,210,74,.6);animation:tutPulse 1.1s ease-in-out infinite;
+}
+@keyframes tutPulse{0%,100%{opacity:1;}50%{opacity:.45;}}
+#tutBubble{
+  position:fixed;pointer-events:auto;background:#fff6dc;color:#2a2200;border-radius:14px;padding:12px 14px 10px;
+  box-shadow:0 6px 24px rgba(0,0,0,.5);font-size:14px;line-height:1.5;overflow:auto;
+}
+#tutBubble b{color:#8a4b00;}
+#tutBubble .tstep{font-size:11px;font-weight:700;color:#8a6a2a;margin-bottom:2px;}
+#tutBubble .tbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+#tutBubble .tbtns .btn{flex:1 1 auto;min-height:44px;font-size:13px;padding:0 10px;background:#e9dcb8;color:#3a2f10;}
+#tutBubble .tbtns .btn.primary{background:var(--ok);color:#06240f;}
+#tutArrow{position:fixed;width:16px;height:16px;background:#fff6dc;transform:rotate(45deg);pointer-events:none;}
+#safeProbe{
+  position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/* 성능 표시(개발자 메뉴) */
+#perf{
+  position:absolute;left:calc(env(safe-area-inset-left) + 6px);bottom:6px;z-index:3;pointer-events:none;white-space:pre;
+  font:11px/1.35 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.62);color:#a8ffb8;padding:4px 7px;border-radius:6px;
+}
+/* 설정·도움말 */
+.setRow{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px;}
+.setRow input[type=range]{flex:1;height:44px;accent-color:var(--accent);touch-action:pan-x;}
+.setRow .val{min-width:40px;text-align:right;font-variant-numeric:tabular-nums;}
+.help h3{font-size:15px;margin:12px 0 4px;color:var(--accent);}
+.help h3:first-child{margin-top:0;}
+.help p{margin:0 0 6px !important;font-size:13px !important;}
+
 .hidden{display:none !important;}
 </style>
 </head>
@@ -232,6 +275,7 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
         <button class="btn" data-speed="1">1×</button>
         <button class="btn" data-speed="2">2×</button>
         <button class="btn" data-speed="4">4×</button>
+        <button class="btn" data-speed="8">8×</button>
       </div>
     </div>
   </header>
@@ -239,7 +283,8 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
   <main id="stage">
     <canvas id="cv"></canvas>
     <div id="hint" class="hidden"></div>
-    <div id="toast"></div>
+    <div id="toasts"></div>
+    <div id="perf" class="hidden"></div>
     <button id="fireBar" class="hidden"></button>
     <div id="sheet" class="hidden scrollable">
       <div class="sheetHead">
@@ -261,6 +306,12 @@ body{position:fixed;left:0;top:0;right:0;bottom:0;}
 <div id="popPanel" class="hidden"></div>
 <div id="overlay" class="hidden"><div id="ovCard" class="card scrollable"></div></div>
 <div id="modal" class="hidden"><div id="modalCard" class="card scrollable"></div></div>
+<div id="tut" class="hidden">
+  <div id="tutRing" class="hidden"></div>
+  <div id="tutArrow" class="hidden"></div>
+  <div id="tutBubble" class="scrollable"></div>
+</div>
+<div id="safeProbe"></div>
 
 <div id="errorBox" class="hidden scrollable">
   <div class="errHead">
@@ -392,7 +443,7 @@ const CONFIG = {
     BUBBLE_MIN_ZOOM: 0.6,    // 이보다 축소되면 말풍선을 그리지 않는다
   },
 
-  MOVE_IN_DELAY_MIN: [720, 2880], // 입주까지(게임 분) — 1~2일 안
+  MOVE_IN_DELAY_MIN: [120, 720],  // 입주까지(게임 분) — 2~12시간(1배속에서 실제 40초~4분)
   VACANCY_CHECK_MIN: 10,          // 공실 검사 주기(게임 분)
   OFFICE_HOURS: { arriveFrom: 8 * 60, arriveTo: 9 * 60 + 30, leaveFrom: 17 * 60 + 30, leaveTo: 19 * 60 },
   RESIDENT_HOURS: {
@@ -538,7 +589,34 @@ const CONFIG = {
   FIREWORKS: { SECONDS: 14, AFTER_CLOSE_SEC: 5, PER_SEC: 2.2 },
 
   SAVE_KEY: 'app-49fs1:save',
-  SAVE_VERSION: 5,
+  SAVE_VERSION: 6,
+  SETTINGS_KEY: 'app-49fs1:settings',   // 소리·화면 설정(게임 저장과 따로 — 새 게임에도 유지)
+  TUTORIAL_KEY: 'app-49fs1:tutorial',   // 튜토리얼을 마쳤는가('1')
+
+  /* 6단계: 속도·자동 저장·그리기·소리 */
+  SPEEDS: [0, 1, 2, 4, 8],              // 속도 버튼(개발자 메뉴의 16배는 따로)
+  NIGHT_FF: { FROM: 0, TO: 6 * 60, MULT: 4, MAX: 16 }, // 밤 빨리 감기: 00:00~06:00에 지금 속도의 4배(상한 16배)
+  AUTOSAVE_SEC: 60,                     // 실제 시간 이 간격마다 자동 저장
+  SAVE_WARN_BYTES: 3.5 * 1024 * 1024,   // 저장 크기가 이보다 크면 하루 한 번 알림
+  MAX_DPR: 2,                           // 캔버스 해상도 배율 상한(iPhone은 3)
+  LOD_ZOOM: 0.5,                        // 이보다 축소하면 방 안 사람·말풍선·작은 글씨를 그리지 않는다
+  PARTICLES: { FIRE_MAX: 360, SMOKE_MAX: 120, ROCKETS_MAX: 10, SPARKS_MAX: 500, CONFETTI_MAX: 60 },
+  TOAST_MAX: 3,                         // 한꺼번에 보이는 알림 수
+  UI_INTERVAL_MS: 200,                  // 상태 막대·튜토리얼 갱신 간격
+  SOUND: {
+    VOLUME: 0.7,                        // 기본 음량(0~1)
+    MAX_PER_SEC: 3,                     // 같은 소리는 1초에 이만큼까지
+    DING_MIN_ZOOM: 0.8,                 // 엘리베이터 도착음: 이만큼 확대돼 있고 승강로가 보일 때만
+    DING_MAX_SPEED: 4,                  // 이 속도를 넘으면(8배 이상) 도착음을 내지 않는다
+  },
+  MUSIC: {
+    CHORD_SEC: 7,                       // 화음 하나의 길이(실제 초)
+    PAD_GAIN: 0.06, CITY_GAIN: 0.018,   // 패드 화음·낮의 도시 소음 크기
+    DAY_FROM: 6, DAY_TO: 19,            // 낮(시)
+    // 화음(Hz) — 낮은 밝은 장7화음, 밤은 단조 색
+    DAY: [[261.6, 329.6, 392.0, 493.9], [220.0, 261.6, 329.6, 392.0], [174.6, 220.0, 261.6, 329.6], [196.0, 246.9, 293.7, 392.0]],
+    NIGHT: [[220.0, 261.6, 329.6, 493.9], [174.6, 207.7, 261.6, 311.1], [146.8, 174.6, 220.0, 261.6], [164.8, 196.0, 246.9, 293.7]],
+  },
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
 const SC = CONFIG.STRESS;
@@ -814,7 +892,7 @@ function buildingHeight() {
 // 불나거나 손상된 시설은 세지 않는다
 function countWorking(types) {
   let n = 0;
-  for (const f of R.facMap.values()) if (types.indexOf(f.type) >= 0 && !outOfService(f)) n++;
+  for (const t of types) for (const f of facsOfType(t)) if (!outOfService(f)) n++;
   return n;
 }
 // 업체가 입점해 있고(공실 제외) 불나거나 손상되지 않은 매장
@@ -827,9 +905,8 @@ function parkingSpaces() { let n = 0; for (const pk of R.parkings) n += (pk.slot
 // 입주한 층(입주한 사무실·주거·매장, 투숙 중인 객실이 있는 층) 가운데 보안실 관할 안인 층의 비율(%)
 function inhabitedFloors() {
   const s = new Set();
-  for (const f of R.facMap.values()) {
-    const T = FT[f.type];
-    if (!((T.tenancy || T.store || T.hotel) && f.status === 'occupied')) continue;
+  for (const f of R.rentables) {
+    if (f.status !== 'occupied') continue;
     for (let k = f.floor; k <= topOf(f); k++) s.add(k);
   }
   return s;
@@ -897,8 +974,14 @@ const R = {
   cover: null,           // 관할 층 캐시 { 종류: Set(층) } — null이면 다시 계산
   sirens: [],            // 거리의 소방차·구급차 그림 { kind, from, until }
   fireZone: new Set(),   // 화재로 대피 중인 층
+  // 6단계: 매 게임 분·10분 검사가 전체를 훑지 않게 하는 작은 목록(건설·철거·상태 변화 때 갱신, 불러오기·새 게임 때 다시 만든다)
+  byType: new Map(),     // 시설 종류 -> Set(시설)
+  rentables: new Set(),  // 입주·입점·투숙하는 시설(사무실·주거·매장·객실)
+  damaged: new Set(),    // 손상된 시설(fac.damagedAt != null)
+  stressed: new Set(),   // 방에 들어갈 때 스트레스가 쓰러질 수 있는 정도였던 사람(방 안에서는 줄기만 하므로 나머지는 볼 필요가 없다)
+  waitingVisitors: new Set(), // 엘리베이터를 기다리는 바깥 손님(포기 검사용 — 상태가 바뀐 사람은 검사할 때 뺀다)
 };
-const UI = { tool: null, speed: 1, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic', overlay: null };
+const UI = { tool: null, speed: 1, effSpeed: 1, nightFF: false, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic', overlay: null, view: null };
 const cam = { x: 0, y: 0, zoom: 1 };
 
 class EventHeap {
@@ -954,7 +1037,10 @@ function resetRuntime() {
   R.nav = null; R.routeCache = new Map(); R.nextCacheFlush = 0;
   R.stores = new Set(); R.hotels = new Set(); R.occ = new Map(); R.storePrev = new Map(); R.visitorCount = 0;
   R.services = new Set(); R.parkings = new Set(); R.cover = null; R.sirens = []; R.fireZone = new Set();
+  R.byType = new Map(); R.rentables = new Set(); R.damaged = new Set(); R.stressed = new Set(); R.waitingVisitors = new Set();
 }
+function facsOfType(type) { return R.byType.get(type) || EMPTY_SET; }
+const EMPTY_SET = new Set();
 function invalidateRoutes() { R.nav = null; R.routeCache = new Map(); }
 
 /* 공통 도우미 */
@@ -1011,6 +1097,9 @@ function addFacility(fac) {
   if (T.hotel) R.hotels.add(fac);
   if (T.service) R.services.add(fac);
   if (T.parking) R.parkings.add(fac);
+  let bt = R.byType.get(fac.type); if (!bt) { bt = new Set(); R.byType.set(fac.type, bt); } bt.add(fac);
+  if (T.tenancy || T.store || T.hotel) R.rentables.add(fac);
+  if (fac.damagedAt != null) R.damaged.add(fac);
   if (topOf(fac) > R.maxFloor) R.maxFloor = topOf(fac);
   if (fac.floor < R.minFloor) R.minFloor = fac.floor;
   invalidateRoutes();
@@ -1024,6 +1113,8 @@ function removeFacility(fac) {
   }
   R.facMap.delete(fac.id);
   R.elevators.delete(fac); R.stores.delete(fac); R.hotels.delete(fac); R.services.delete(fac); R.parkings.delete(fac);
+  { const bt = R.byType.get(fac.type); if (bt) bt.delete(fac); }
+  R.rentables.delete(fac); R.damaged.delete(fac);
   R.occ.delete(fac.id); R.storePrev.delete(fac.id);
   R.maxFloor = 0; R.minFloor = 1;
   for (const f of R.facMap.values()) {
@@ -1197,7 +1288,9 @@ function performBuild(res) {
   G.money -= res.cost;
   updateVacancies();
   noteBuildingStats();
+  sfx('build');
   toast(`${T.name}${res.items.length > 1 ? ' ' + res.items.length + '칸' : ''} 건설 (-${fmtMoney(res.cost)})`);
+  tutSignal('build', res.typeKey);
 }
 // 결과 화면용 최고 기록(최고 층·최대 입주 인구·최고 등급)
 function noteBuildingStats() {
@@ -1251,6 +1344,7 @@ function demolishFacility(fac) {
   }
   // 걷는 중에 철거된 칸 위에 있던 사람은 다음 틱에 길을 다시 찾거나 밖으로 나간다
   updateVacancies();
+  sfx('demolish');
   toast(`${T.name} 철거`);
 }
 
@@ -1414,8 +1508,7 @@ function buildNav() {
     for (const f of stopFloors(e)) { const i = addNode('e', f, shaftCenter(e), e.id); if (i >= 0) list.push(i); }
     nav.elevStops.set(e.id, list);
   }
-  for (const st of R.facMap.values()) {
-    if (!FT[st.type].isStair) continue;
+  for (const st of facsOfType('stair')) {
     const lo = addNode('s', st.floor, stairEndX(st, st.floor), st.id);
     const hi = addNode('s', st.floor + 1, stairEndX(st, st.floor + 1), st.id);
     if (lo >= 0 && hi >= 0) { nav.nodes[lo].other = hi; nav.nodes[hi].other = lo; }
@@ -1704,6 +1797,7 @@ function enterFac(p, fac) {
   }
   s.add(p.id); fac.inside = s.size;
   p.x = spotOf(p, fac);
+  if (p.role !== 'staff' && curStress(p) >= INC.COLLAPSE_STRESS) R.stressed.add(p); else R.stressed.delete(p);
 }
 function leaveFac(p) {
   if (p.where != null) {
@@ -1939,6 +2033,7 @@ function startSegment(p) {
     R.active.delete(p);
     p.state = 'waiting'; p.waitSince = G.time; p.stressFrom = null; p.x = shaftCenter(e);
     (e.waiting[s.from] || (e.waiting[s.from] = [])).push(p.id);
+    if (isTransient(p)) R.waitingVisitors.add(p);
     return;
   }
   if (s.t === 'stair') {
@@ -2066,6 +2161,7 @@ function removePerson(p) { // 빌딩에서 완전히 떠난다
   if (fac && fac.tenants) { const i = fac.tenants.indexOf(p.id); if (i >= 0) fac.tenants.splice(i, 1); }
   if (isTransient(p) && R.personMap.has(p.id)) R.visitorCount = Math.max(0, R.visitorCount - 1);
   R.personMap.delete(p.id);
+  R.stressed.delete(p); R.waitingVisitors.delete(p);
   p.state = 'gone';
 }
 
@@ -2143,6 +2239,7 @@ function openDoors(e, c, f) {
   const S = specOf(e);
   if (!stopsAt(e, f)) { c.phase = 'idle'; return; } // 급행이 서지 않는 층에서는 문을 열지 않는다
   c.phase = 'door'; c.timer = S.DOOR_TIME_MIN; c.progress = 0;
+  maybeDing(e, f);
   if (c.target && c.target.f === f) c.target = null;
   // 내리기
   const leaving = [], remain = [];
@@ -2252,7 +2349,8 @@ function tick(dt) {
   if (dayIndex(G.time) !== prevDay) settleDay(prevDay);
   if (Math.floor(G.time / 60) !== prevHour) onGameHour();
 }
-function onGameHour() { sampleTenantStress(); saveGame(); }
+// 자동 저장은 게임 시간이 아니라 실제 시간(AUTOSAVE_SEC)마다 frame에서 한다 — 빠른 속도에서 큰 JSON을 자주 만들지 않게
+function onGameHour() { sampleTenantStress(); }
 function simBlocked() { return !G || !!G.bankrupt || UI.overlay === 'ending'; }
 // 그날 입주자 평균 스트레스: 매시 입주자(주민·직원) 평균을 모아 0시에 평균 낸다
 function sampleTenantStress() {
@@ -2348,10 +2446,12 @@ function settleDay(d) {
   if (notes.length > MAXN) lines.push(`외 ${notes.length - MAXN}곳`);
   const warn = notes.length || prog.top.length;
   toast(lines.join('\n'), warn || net < 0 ? (prog.good && !notes.length ? 'good' : 'bad') : 'good', warn ? 6000 : 3500);
+  if (!prog.bankrupt) sfx(net >= 0 ? 'coin' : 'loss');
   if (prog.rankUp) renderTools(); // 새로 열린 시설 버튼
-  if (prog.bankrupt) showBankrupt();
+  if (prog.bankrupt) { sfx('bankrupt'); showBankrupt(); }
   else if (prog.ending) triggerEnding(d + 1);
   else if (prog.rankUp) showRankUp(prog.rankUp);
+  saveGame(); // 정산 직후 저장
 }
 // 모든 엘리베이터의 오늘 평균 대기(분): 탄 사람의 대기 + 아직 기다리는 사람의 지금까지 대기
 function elevatorWaitAvg() {
@@ -2441,9 +2541,8 @@ function evictFacility(fac) {
 function reletReason(fac) { return `퇴거 후 재임대 대기(${Math.max(1, Math.ceil((fac.reletAt - G.time) / 1440))}일)`; }
 
 function updateVacancies() {
-  for (const fac of R.facMap.values()) {
+  for (const fac of R.rentables) {
     const T = FT[fac.type];
-    if (!(T.tenancy || T.store || T.hotel)) continue;
     // 불나거나 손상된 시설: 수리할 때까지 새 입주자·손님을 받지 않는다
     if (outOfService(fac)) {
       if (fac.status === 'vacant') { fac.moveInAt = null; fac.reason = fac.fire != null ? '화재' : '손상 — 수리 필요'; }
@@ -2474,6 +2573,7 @@ function moveIn(fac) {
     fac.lowDays = 0; fac.todayCustomers = 0; fac.movedInDay = dayIndex(G.time); fac.evicted = false;
     fac.spawnLeft = 0; fac.spawnAcc = 0;
     R.storePrev.set(fac.id, storeState(fac));
+    sfx('movein');
     toast(`${floorLabel(fac.floor)} ${T.name} 업체 입점`, 'good');
     return;
   }
@@ -2482,6 +2582,7 @@ function moveIn(fac) {
   const fee = tn.moveInFee ? Math.round(tn.moveInFee * (fac.evicted ? SC.EVICTED_MOVE_IN_RATE : 1)) : 0;
   if (fee) { G.money += fee; addLedger('moveIn', fee); }
   fac.evicted = false; fac.unhappyDays = 0;
+  sfx('movein');
   toast(`${floorLabel(fac.floor)} ${T.name} 입주${fee ? ' (+' + fmtMoney(fee) + ')' : ''}`, 'good');
 }
 
@@ -2597,9 +2698,10 @@ function spawnVisitor(fac) {
 // 엘리베이터를 너무 오래 기다린 바깥 손님은 포기하고 거리로(매출 없음)
 function visitorGiveUp() {
   const lim = CONFIG.VISITOR.GIVE_UP_WAIT_MIN, quit = [];
-  for (const e of R.elevators) for (const k in e.waiting) for (const id of e.waiting[k]) {
-    const p = R.personMap.get(id);
-    if (p && isTransient(p) && p.state === 'waiting' && p.waitSince != null && G.time - p.waitSince > lim) quit.push(p);
+  // 대기 중인 바깥 손님 목록만 본다 — 탔거나 떠난 사람은 여기서 뺀다
+  for (const p of R.waitingVisitors) {
+    if (p.state !== 'waiting' || R.personMap.get(p.id) !== p) { R.waitingVisitors.delete(p); continue; }
+    if (p.waitSince != null && G.time - p.waitSince > lim) quit.push(p);
   }
   for (const p of quit) {
     if (p.state !== 'waiting') continue;
@@ -2970,9 +3072,8 @@ function fireLocation(inc) {
 }
 function fireCandidates(occupiedOnly) {
   const a = [];
-  for (const fac of R.facMap.values()) {
-    const T = FT[fac.type];
-    if (!(T.tenancy || T.store || T.hotel) || outOfService(fac)) continue;
+  for (const fac of R.rentables) {
+    if (outOfService(fac)) continue;
     if (occupiedOnly && fac.status !== 'occupied') continue;
     a.push(fac);
   }
@@ -2988,6 +3089,7 @@ function startFire(fac) {
   if (guard) { const j = newJob('fire', 'security', inc.id, fac.floor, fac.x + fac.w / 2); inc.job = j.id; }
   else callFireDept(inc);
   inc.logId = addLog(fac.floor, `화재 발생 — ${name}`, guard ? '경비원 출동' : `소방대 출동 (${fmtHM(minuteOfDay(inc.deptAt))} 도착)`);
+  sfx('siren');
   toast(`🔥 ${floorLabel(fac.floor)} ${name} 화재!\n${guard ? '보안실 경비원이 출동합니다' : `관할 보안실이 없어 소방대가 ${INC.FIRE_DEPT_DELAY_MIN}분 뒤 도착합니다`}`, 'bad', 5000);
   evacuateZones();
   return inc;
@@ -3024,6 +3126,7 @@ function spreadFire(fac, inc) {
 }
 function extinguishFac(fac, inc) {
   fac.fire = null; fac.damagedAt = G.time; fac.damageLeft = false;
+  if (R.facMap.get(fac.id) === fac) R.damaged.add(fac);
   if (inc) inc.burnt++;
   G.dayFireDamage = (G.dayFireDamage || 0) + 1; // 그날의 화재 손상 건수(기록·등급 조건)
   invalidateCoverage();
@@ -3115,8 +3218,9 @@ function evacuatePerson(p) {
 // 손상된 채 DAMAGE_LEAVE_DAYS일이 지나면 입주자가 떠난다(공실 — 재임대 대기, 수리해야 다시 들어온다)
 function checkDamaged() {
   const lim = INC.DAMAGE_LEAVE_DAYS * 1440;
-  for (const fac of R.facMap.values()) {
-    if (fac.damagedAt == null || fac.damageLeft || G.time - fac.damagedAt < lim) continue;
+  for (const fac of Array.from(R.damaged)) {
+    if (fac.damagedAt == null || R.facMap.get(fac.id) !== fac) { R.damaged.delete(fac); continue; }
+    if (fac.damageLeft || G.time - fac.damagedAt < lim) continue;
     fac.damageLeft = true;
     const T = FT[fac.type];
     let left = false;
@@ -3138,7 +3242,7 @@ function repairFacility(id) {
   const cost = repairCost(fac);
   if (G.money < cost) { toast('자금이 부족해 수리할 수 없습니다', 'bad'); return; }
   G.money -= cost; addLedger('repair', cost);
-  fac.damagedAt = null; fac.damageLeft = false;
+  fac.damagedAt = null; fac.damageLeft = false; R.damaged.delete(fac);
   invalidateCoverage();
   if (FT[fac.type].store) R.storePrev.set(fac.id, storeState(fac));
   updateVacancies();
@@ -3151,9 +3255,11 @@ function repairFacility(id) {
 function checkCollapses() {
   if (!G.incidentsOn) return;
   const chance = INC.COLLAPSE_CHANCE * INC.COLLAPSE_CHECK_MIN / 1440;
-  for (const p of R.personMap.values()) {
-    if (p.state !== 'inside' || p.role === 'staff' || p.collapsed || p.treating) continue;
-    if (curStress(p) < INC.COLLAPSE_STRESS) continue;
+  // 방 안에서는 스트레스가 줄기만 하므로 들어갈 때 기준을 넘었던 사람(R.stressed)만 본다
+  for (const p of Array.from(R.stressed)) {
+    if (p.state !== 'inside' || p.role === 'staff' || R.personMap.get(p.id) !== p) { R.stressed.delete(p); continue; }
+    if (p.collapsed || p.treating) continue;
+    if (curStress(p) < INC.COLLAPSE_STRESS) { R.stressed.delete(p); continue; }
     if (Math.random() < chance) collapsePerson(p);
   }
 }
@@ -3166,6 +3272,7 @@ function collapsePerson(p) {
   p.collapsed.logId = addLog(p.floor, `응급 환자 — ${roleOf(p).label} (${where})`, '');
   dispatchMedic(p);
   const c = p.collapsed;
+  sfx('alarm');
   toast(`🚑 ${floorLabel(p.floor)} ${where}에서 응급 환자 발생\n${c && c.job != null ? '의료진이 출동합니다' : `구급차가 ${INC.AMBULANCE_DELAY_MIN}분 뒤 도착합니다`}`, 'bad', 4500);
 }
 function dispatchMedic(p) {
@@ -3240,11 +3347,13 @@ function startHygiene(fac) {
   fac.closedUntil = G.time + INC.HYGIENE_CLOSE_DAYS * 1440;
   const msg = `${floorLabel(fac.floor)} ${FT[fac.type].name} 위생 문제 — ${INC.HYGIENE_CLOSE_DAYS}일 휴업`;
   addLog(fac.floor, `위생 문제 — ${FT[fac.type].name}`, `${INC.HYGIENE_CLOSE_DAYS}일 휴업 (${dayIndex(fac.closedUntil) + 1}일차 ${fmtHM(minuteOfDay(fac.closedUntil))}까지)`);
+  sfx('alarm');
   return msg;
 }
 function doTheft(fac) {
   fac.theftAt = null; fac.theftDay = dayIndex(G.time);
   addLog(fac.floor, `도난 — ${FT[fac.type].name}`, `오늘 매출 ${Math.round(INC.THEFT_RATE * 100)}%만 정산`);
+  sfx('alarm');
   toast(`🕵 ${floorLabel(fac.floor)} ${FT[fac.type].name}에 도난 사건 — 오늘 매출이 절반이 됩니다`, 'bad', 4000);
 }
 // 새 날(d)의 사건: 화재 시각 예약, 위생 문제(바로), 도난 시각 예약. 알림 문구를 돌려준다(정산 알림에 붙인다)
@@ -3299,10 +3408,11 @@ const stage = document.getElementById('stage');
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 let VW = 0, VH = 0, DPR = 1;
+let LOD = false; // 많이 축소했을 때(줌 < LOD_ZOOM): 방 안 사람·말풍선·작은 글씨를 그리지 않는다
 
 function resizeIfNeeded() {
   const w = stage.clientWidth, h = stage.clientHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.MAX_DPR);
   if (w === VW && h === VH && dpr === DPR) return;
   VW = w; VH = h; DPR = dpr;
   cv.width = Math.max(1, Math.round(w * dpr));
@@ -3639,7 +3749,7 @@ function drawParking(c, fac, x, y, w, h) {
   c.fillStyle = '#aeb4bc'; c.fillRect(x + 1, y + 3.5, 2.5, fl - y - 6.5); c.fillRect(x + w - 3.5, y + 3.5, 2.5, fl - y - 6.5); // 기둥
   for (let i = 1; i < n; i += 2) drawCeilingLight(c, x + i * sw, y);
   c.fillStyle = '#2f6fd6'; rr(c, x + 5, y + 6, 7, 7, 1.5); c.fill();   // P 표지
-  c.fillStyle = '#fff'; c.font = 'bold 6px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('P', x + 8.5, y + 9.7);
+  if (!LOD) { c.fillStyle = '#fff'; c.font = 'bold 6px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('P', x + 8.5, y + 9.7); }
   const slots = fac.slots || [];
   for (let i = 0; i < slots.length; i++) {
     if (!slots[i]) continue;
@@ -3803,6 +3913,7 @@ function drawStoreSign(c, x, y, w, label, color, open, env) {
   }
   c.fillStyle = open ? color : '#4f5563'; rr(c, sx, sy, sw, 7, 2); c.fill();
   if (open) { c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(sx + 1.5, sy + 1, sw - 3, 1); }
+  if (LOD) return;
   c.fillStyle = open ? '#fff6dc' : '#959cab'; c.font = 'bold 5.5px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillText(label, x + w / 2, sy + 3.9);
 }
@@ -4096,7 +4207,7 @@ function drawPerson(c, x, y, ci, phase, walking, cloth) {
 }
 // 머리 위 스트레스 말풍선: 40 이상 노란 '…', 70 이상 빨간 '!'
 function drawStressBubble(x, y, p) {
-  if (cam.zoom < SC.BUBBLE_MIN_ZOOM) return;
+  if (LOD || cam.zoom < SC.BUBBLE_MIN_ZOOM) return;
   const s = curStress(p);
   if (s < SC.SHOW_DOTS) return;
   const red = s >= SC.SHOW_BANG;
@@ -4112,11 +4223,13 @@ function drawTag(x, y, w, h, text, color) {
   const tw = Math.min(w - 8, Math.max(44, text.length * 9 + 6));
   ctx.fillStyle = color;
   rr(ctx, x + w / 2 - tw / 2, y + h / 2 - 7, tw, 13, 4); ctx.fill();
+  if (LOD) return; // 많이 축소했을 때는 색 띠만
   ctx.fillStyle = '#fff'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, x + w / 2, y + h / 2 - 0.5);
 }
 // 방 안 사람: 입주자는 정해진 자리, 매장 손님은 정원 수만큼 정해 둔 자리(영화관은 뒷줄부터)
 function drawOccupants(fac, x, y, w, h) {
+  if (LOD) return;
   const occ = R.occ.get(fac.id); if (!occ || !occ.size) return;
   const base = y + h - 2.5, list = [];
   for (const id of occ) { const p = R.personMap.get(id); if (p && p.state === 'inside') list.push(p); }
@@ -4176,14 +4289,26 @@ function drawFacilityRect(fac, y, h, f, env) {
 function drawFires(view) {
   if (!G.fires.length) return;
   const t = performance.now() / 1000;
+  // 화면 안 타는 시설을 먼저 세어 파티클 수를 상한(PARTICLES) 안에서 나눈다
+  const vis = [];
   for (const inc of G.fires) for (const id of inc.facs) {
     const fac = R.facMap.get(id); if (!fac || fac.fire == null) continue;
+    if (topOf(fac) + 2 < view.fMin || fac.floor > view.fMax) continue;
+    if ((fac.x + fac.w) * CW < view.l || fac.x * CW > view.r) continue;
+    vis.push(fac);
+  }
+  if (!vis.length) return;
+  let cells = 0; for (const fac of vis) cells += fac.w * (topOf(fac) - fac.floor + 1);
+  const fireK = Math.min(1, CONFIG.PARTICLES.FIRE_MAX / (cells * 4));
+  let smokeCells = 0; for (const fac of vis) smokeCells += fac.w;
+  const smokeK = Math.min(1, CONFIG.PARTICLES.SMOKE_MAX / (smokeCells * 2));
+  for (const fac of vis) {
     const top = topOf(fac);
-    if (top + 2 < view.fMin || fac.floor > view.fMax) continue;
     const x = fac.x * CW, w = fac.w * CW;
     // 연기(맨 위층에서 피어오른다)
     const ty = -top * FH;
-    for (let i = 0; i < fac.w * 2; i++) {
+    const nSmoke = Math.max(1, Math.floor(fac.w * 2 * smokeK)), nFire = Math.max(2, Math.floor(fac.w * 4 * fireK));
+    for (let i = 0; i < nSmoke; i++) {
       const s = hash3(fac.id, i, 91), life = (t * 0.28 + s * 5) % 1;
       const px = x + s * w + (s - 0.5) * 14 * life, py = ty + 6 - life * FH * 1.5, r = 3 + life * 10;
       ctx.fillStyle = `rgba(55,55,62,${0.42 * (1 - life)})`;
@@ -4194,7 +4319,8 @@ function drawFires(view) {
       const g = ctx.createLinearGradient(0, by, 0, by - FH);
       g.addColorStop(0, 'rgba(255,140,40,0.45)'); g.addColorStop(1, 'rgba(255,140,40,0)');
       ctx.fillStyle = g; ctx.fillRect(x, by - FH + 2.5, w, FH - 2.5);
-      for (let i = 0; i < fac.w * 4; i++) {
+      if (f < view.fMin || f > view.fMax) continue;
+      for (let i = 0; i < nFire; i++) {
         const s = hash3(fac.id, i, f * 7 + 3), life = (t * (0.9 + s * 0.7) + s * 10) % 1;
         const px = x + 2 + s * (w - 4) + Math.sin(t * 4 + i) * 1.5, py = by - life * FH * 0.78;
         const r = (1 - life) * 4.2 + 1;
@@ -4267,7 +4393,7 @@ function drawServiceBand(lo, hi, color, alpha, label) {
   ctx.strokeStyle = rgbCss(rgb, 0.85); ctx.lineWidth = 1.5 / cam.zoom; ctx.setLineDash([5, 4]);
   ctx.beginPath(); ctx.moveTo(-CW * 1.2, y0); ctx.lineTo((GW + 1.2) * CW, y0); ctx.moveTo(-CW * 1.2, y1); ctx.lineTo((GW + 1.2) * CW, y1); ctx.stroke();
   ctx.setLineDash([]);
-  if (label) {
+  if (label && !LOD) {
     ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillStyle = rgbCss(rgb, 1); ctx.fillText(label, -CW * 1.1, y0 + 1.5);
   }
@@ -4297,6 +4423,7 @@ function drawFacilities(view, env) {
 }
 function drawElevatorCars(view, env) {
   for (const e of R.elevators) {
+    if ((e.x + e.w) * CW < view.l || e.x * CW > view.r) continue; // 화면 밖 승강로
     const S = specOf(e), ex = !!FT[e.type].express;
     const nc = e.cars.length;
     const pos = e.cars.map(c => carPosition(e, c));
@@ -4312,7 +4439,7 @@ function drawElevatorCars(view, env) {
       ctx.strokeStyle = ex ? '#a8893a' : '#7d8698'; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = env.dark > 0.3 ? '#fff0c8' : '#f4f6f9'; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
       const n = c.riders.length;
-      const show = Math.min(n, 6);
+      const show = LOD ? 0 : Math.min(n, 6);
       for (let i = 0; i < show; i++) {
         const p = R.personMap.get(c.riders[i]);
         const px = x + 5 + (i % 3) * ((w - 10) / 2), py = y + h - 3 - (i >= 3 ? 3 : 0);
@@ -4323,6 +4450,7 @@ function drawElevatorCars(view, env) {
       if (open) { ctx.fillRect(x + 2, y + 2, 3, h - 4); ctx.fillRect(x + w - 5, y + 2, 3, h - 4); }
       else { ctx.globalAlpha = 0.6; ctx.fillRect(x + 2, y + 2, w - 4, h - 4); ctx.globalAlpha = 1; ctx.fillStyle = '#7d8698'; ctx.fillRect(x + w / 2 - 0.4, y + 2, 0.8, h - 4); }
       // 칸 번호와 탑승 인원
+      if (LOD) continue;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(40,48,66,0.85)'; rr(ctx, x + 1.5, y + 1.5, 7, 7, 2); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = 'bold 5.5px sans-serif'; ctx.fillText(String(ci + 1), x + 5, y + 5.2);
@@ -4335,6 +4463,7 @@ function drawElevatorCars(view, env) {
 function drawWaiting(view) {
   for (const e of R.elevators) {
     const cx = shaftCenter(e) * CW;
+    if (cx < view.l - 240 || cx > view.r + 240) continue; // 줄이 옆으로 길게 늘어설 수 있어 여유를 둔다
     for (const k in e.waiting) {
       const f = Number(k); if (f < view.fMin || f > view.fMax) continue;
       const q = e.waiting[k];
@@ -4380,13 +4509,14 @@ function stressColor(s, a) { return s >= SC.SHOW_BANG ? `rgba(230,55,60,${a})` :
 function drawStressOverlay(view) {
   if (!UI.stressView) return;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const fac of R.facMap.values()) {
+  for (const fac of R.rentables) {
     const T = FT[fac.type];
     if (!(T.tenancy || T.hotel) || fac.status !== 'occupied') continue;
     if (fac.floor < view.fMin || fac.floor > view.fMax) continue;
     const s = facStress(fac);
     const x = fac.x * CW, y = -fac.floor * FH, w = fac.w * CW;
     ctx.fillStyle = stressColor(s, 0.42); ctx.fillRect(x, y, w, FH - 2.5);
+    if (LOD) continue;
     ctx.fillStyle = 'rgba(15,20,38,0.8)'; rr(ctx, x + w / 2 - 10, y + 2, 20, 10, 3); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = 'bold 7.5px sans-serif'; ctx.fillText(String(Math.round(s)), x + w / 2, y + 7.2);
   }
@@ -4398,6 +4528,7 @@ function drawStressOverlay(view) {
       const tw = n >= 10 ? 15 : 11;
       ctx.fillStyle = n >= specOf(e).CAPACITY ? 'rgba(220,50,55,0.95)' : 'rgba(255,170,60,0.95)';
       rr(ctx, bx, by, tw, 10, 3); ctx.fill();
+      if (LOD) continue;
       ctx.fillStyle = '#1b1b1b'; ctx.font = 'bold 7.5px sans-serif'; ctx.fillText(String(n), bx + tw / 2, by + 5.3);
     }
   }
@@ -4466,7 +4597,7 @@ function drawPreviewLabel() {
 const FW = { until: 0, last: 0, acc: 0, rockets: [], sparks: [] };
 function startFireworks(sec) { FW.until = Math.max(FW.until, performance.now() + sec * 1000); }
 function fireworksTopY() { return -Math.max(buildingHeight(), 1) * FH - FH * 1.7; } // 돔 지붕 위
-function drawFireworks() {
+function drawFireworks(view) {
   const now = performance.now();
   const on = UI.overlay === 'ending' || now < FW.until;
   if (!on && !FW.rockets.length && !FW.sparks.length) { FW.last = 0; return; }
@@ -4476,18 +4607,22 @@ function drawFireworks() {
     FW.acc += dt * CONFIG.FIREWORKS.PER_SEC;
     while (FW.acc >= 1) {
       FW.acc -= 1;
+      if (FW.rockets.length >= CONFIG.PARTICLES.ROCKETS_MAX) continue;
       FW.rockets.push({ x: rand(-2, GW + 2) * CW, y: y0, vy: -rand(150, 220), ty: y0 - rand(50, 230), hue: randInt(0, 359) });
     }
   }
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  const vt = view.t - 20, vb = view.b + 20, vl = view.l - 20, vr = view.r + 20; // 화면 밖 파티클은 움직이기만 하고 그리지 않는다
   for (let i = FW.rockets.length - 1; i >= 0; i--) {
     const r = FW.rockets[i];
     r.y += r.vy * dt;
-    ctx.fillStyle = `hsla(${r.hue},90%,75%,0.9)`; ctx.fillRect(r.x - 0.8, r.y, 1.6, 7);
+    if (r.y > vt && r.y < vb && r.x > vl && r.x < vr) { ctx.fillStyle = `hsla(${r.hue},90%,75%,0.9)`; ctx.fillRect(r.x - 0.8, r.y, 1.6, 7); }
     if (r.y <= r.ty) {
       FW.rockets.splice(i, 1);
-      const n = randInt(36, 60), sp = rand(45, 95);
+      sfx('boom');
+      const room = CONFIG.PARTICLES.SPARKS_MAX - FW.sparks.length;
+      const n = Math.min(randInt(36, 60), room), sp = rand(45, 95);
       for (let k = 0; k < n; k++) {
         const a = (k / n) * Math.PI * 2 + rand(-0.08, 0.08), v = sp * rand(0.6, 1);
         const life = rand(1.1, 1.9);
@@ -4500,6 +4635,7 @@ function drawFireworks() {
     s.life -= dt; if (s.life <= 0) { FW.sparks.splice(i, 1); continue; }
     s.vx *= 1 - 1.2 * dt; s.vy = s.vy * (1 - 1.2 * dt) + 38 * dt;
     s.x += s.vx * dt; s.y += s.vy * dt;
+    if (s.y < vt || s.y > vb || s.x < vl || s.x > vr) continue;
     const a = s.life / s.max;
     ctx.fillStyle = `hsla(${s.hue},95%,${55 + 25 * a}%,${a})`;
     ctx.beginPath(); ctx.arc(s.x, s.y, 1.2 + 1.2 * a, 0, Math.PI * 2); ctx.fill();
@@ -4516,6 +4652,8 @@ function render(ts) {
   const view = { l: cam.x - VW / 2 / z, r: cam.x + VW / 2 / z, t: cam.y - VH / 2 / z, b: cam.y + VH / 2 / z };
   view.fMin = Math.floor(-view.b / FH);
   view.fMax = Math.floor(-view.t / FH) + 1;
+  UI.view = view; // 엘리베이터 도착음이 '화면에 보이는 승강로'인지 볼 때 쓴다
+  LOD = z < CONFIG.LOD_ZOOM;
   drawGround(view, env);
   if (UI.tool && FT[UI.tool]) drawBuildGrid(view);
   drawFacilities(view, env);
@@ -4527,7 +4665,7 @@ function render(ts) {
   drawWalkers(view);
   drawWorkers(view);
   drawSirens(view);
-  drawFireworks();
+  drawFireworks(view);
   drawPreview(view, env);
   drawSelection();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -4666,13 +4804,30 @@ function setPreviewRange(a, b) {
  * UI
  * ===================================================================== */
 const $ = id => document.getElementById(id);
-let toastTimer = 0;
+// 알림: 여러 개가 한꺼번에 오면 위에서부터 쌓고(최대 TOAST_MAX개), 넘치면 가장 오래된 것을 닫는다. 같은 글은 시간만 늘린다
 function toast(msg, kind, ms) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.className = 'show' + (kind ? ' ' + kind : '');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, ms || CONFIG.TOAST_MS);
+  const box = $('toasts'); if (!box) return;
+  msg = String(msg);
+  const dur = ms || CONFIG.TOAST_MS;
+  for (const el of box.children) {
+    if (el._msg === msg && !el._closing) { clearTimeout(el._timer); el._timer = setTimeout(() => closeToast(el), dur); return; }
+  }
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg; el._msg = msg;
+  box.appendChild(el);
+  void el.offsetWidth; // 투명도 전환이 보이게
+  el.classList.add('show');
+  el._timer = setTimeout(() => closeToast(el), dur);
+  const live = Array.from(box.children).filter(e => !e._closing);
+  for (let i = 0; i < live.length - CONFIG.TOAST_MAX; i++) closeToast(live[i], true);
+}
+function closeToast(el, now) {
+  if (el._closing) return;
+  el._closing = true; clearTimeout(el._timer);
+  if (now) { el.remove(); return; }
+  el.classList.remove('show');
+  setTimeout(() => el.remove(), 260);
 }
 function copyText(text) {
   const fallback = () => {
@@ -4745,11 +4900,13 @@ function renderTools() {
   cv2.addEventListener('click', toggleCoverView);
   box.querySelectorAll('.tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === UI.tool));
   box.scrollLeft = 0;
+  tutSignal('tab', UI.category);
 }
 function toggleStressView() {
   UI.stressView = !UI.stressView;
   const b = $('stressBtn');
   if (b) { b.classList.toggle('on', UI.stressView); b.querySelector('.pr').textContent = UI.stressView ? '켜짐' : '꺼짐'; }
+  if (UI.stressView) tutSignal('stress');
 }
 function toggleCoverView() {
   UI.coverView = !UI.coverView;
@@ -4775,6 +4932,7 @@ function setTool(t) {
   $('hint').textContent = hint;
   $('hint').classList.toggle('hidden', !hint);
   updateBuildBar();
+  tutSignal('tool', t);
 }
 function updateBuildBar() {
   const pv = UI.preview;
@@ -4819,6 +4977,7 @@ function openInfo(fac) {
   }
   renderSheet();
   $('sheet').classList.remove('hidden');
+  tutSignal('info');
 }
 function openDemolish(fac) {
   UI.sheet = { mode: 'demolish', id: fac.id }; UI.selectedId = fac.id;
@@ -5080,7 +5239,12 @@ function updateUI() {
     el.appendChild(s);
   }
   const m = Math.floor(G.time % 1440);
-  setText('clock', `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}${UI.speed === CONFIG.DEV_SPEED ? ' ·16×' : ''}`);
+  const clockKey = `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}${UI.speed === CONFIG.DEV_SPEED ? ' ·16×' : ''}|${UI.nightFF ? 1 : 0}`;
+  if (uiCache.clock !== clockKey) {
+    uiCache.clock = clockKey;
+    const el = $('clock'); el.textContent = clockKey.split('|')[0];
+    if (UI.nightFF) { const s = document.createElement('span'); s.className = 'ff'; s.textContent = '🌙▶▶'; s.title = `밤 빨리 감기 ${UI.effSpeed}배`; el.appendChild(s); }
+  }
   const tpop = tenantPopulation();
   if (G.stats && tpop > (G.stats.maxPop || 0)) G.stats.maxPop = tpop;
   setText('pop', '👤 ' + tpop.toLocaleString('ko-KR'));
@@ -5096,10 +5260,23 @@ function updateUI() {
   if (UI.sheet && UI.sheet.mode === 'info') renderSheet();
   if (UI.sheet && !R.facMap.get(UI.sheet.id)) closeSheet();
   updateFireBar();
+  tutUpdate();
 }
-document.querySelectorAll('#speedBtns .btn').forEach(b => b.addEventListener('click', () => {
-  UI.speed = Number(b.dataset.speed); updateUI();
-}));
+// 속도 버튼은 CONFIG.SPEEDS로 만든다(0 = 일시정지)
+(function buildSpeedBtns() {
+  const box = $('speedBtns'); box.innerHTML = '';
+  for (const s of CONFIG.SPEEDS) {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.dataset.speed = String(s);
+    b.textContent = s ? s + '×' : '❚❚';
+    if (!s) b.setAttribute('aria-label', '일시정지');
+    b.addEventListener('click', () => {
+      UI.speed = s; UI.effSpeed = effectiveSpeed(); uiCache.speed = null; updateUI();
+      tutSignal('speed');
+    });
+    box.appendChild(b);
+  }
+})();
 // 화재 중에는 화면 위쪽에 '🔥 n층 화재 — 현장 보기' 띠
 function updateFireBar() {
   const bar = $('fireBar');
@@ -5152,19 +5329,16 @@ function openMenu() {
   if (G.loan > 0) info += `<br>대출 잔액 ${fmtMoney(G.loan)} · 내일 이자 -${fmtMoney(loanInterest())}`;
   if (G.negDays) info += `<br><b style="color:#ff9d9f">⚠ 마이너스 정산 ${G.negDays}일째 — ${CONFIG.BANK.BANKRUPT_DAYS}일째에 파산</b>`;
   if (G.fires.length) info += `<br><b style="color:#ff9d9f">🔥 진행 중인 화재 ${G.fires.length}곳</b>`;
-  info += '</p><p style="font-size:12px;color:#9aa4c0">게임 1시간마다 자동 저장됩니다. Safari는 오래 쓰지 않으면 저장을 지울 수 있으니 가끔 저장 코드를 백업해 두세요.</p>';
+  info += `</p><p style="font-size:12px;color:#9aa4c0">${CONFIG.AUTOSAVE_SEC}초마다, 정산 직후, 앱을 내릴 때 자동 저장됩니다. Safari는 오래 쓰지 않으면 저장을 지울 수 있으니 가끔 저장 코드를 백업해 두세요.</p>`;
   openModal('메뉴', info, [
     { label: `빌딩 등급 (${G.ending.done ? CONFIG.CERT_NAME : rankTitle(curRank())})`, onClick: openRankPanel },
     { label: `은행${G.loan > 0 ? ` (대출 ${fmtMoney(G.loan)})` : ''}`, onClick: openBank },
     { label: '빌딩 기록', onClick: openHistory },
     { label: '어제 정산 내역', onClick: openLedger },
     { label: `사건 기록 (${G.incidentLog.length}건)`, onClick: openIncidentLog },
-    { label: `사건·사고: ${G.incidentsOn ? '켜짐' : '꺼짐'}`, cls: G.incidentsOn ? 'on' : '', onClick: () => {
-      G.incidentsOn = !G.incidentsOn;
-      saveGame();
-      toast(G.incidentsOn ? '사건·사고가 일어납니다' : '사건·사고가 일어나지 않습니다(진행 중인 화재는 계속됩니다)');
-      openMenu();
-    } },
+    { label: '설정 (소리·밤 빨리 감기·사건)', onClick: openSettings },
+    { label: '도움말', onClick: openHelp },
+    { label: '튜토리얼 다시 보기', onClick: () => { closeModal(); tutStart(); } },
     { label: '지금 저장', onClick: () => { saveGame(true); closeModal(); } },
     { label: '저장 코드 내보내기', onClick: openExport },
     { label: '저장 코드 가져오기', onClick: openImport },
@@ -5301,6 +5475,7 @@ function openRankPanel() {
   if (G.ending.done) btns.push({ label: '인증서 보기', cls: 'primary', onClick: () => { closeModal(); playEnding(); } });
   btns.push({ label: '닫기', onClick: closeModal });
   openModal('빌딩 등급', html, btns);
+  tutSignal('rank');
 }
 $('rankBadge').addEventListener('click', openRankPanel);
 
@@ -5408,6 +5583,7 @@ function hideOverlay() {
 }
 $('overlay').addEventListener('click', function () { if (UI.overlay === 'rankup') hideOverlay(); }); // 승급 카드는 탭하면 닫힌다
 function confetti(n) {
+  n = Math.min(n, CONFIG.PARTICLES.CONFETTI_MAX);
   const ov = $('overlay'), colors = ['#ffb347', '#3ecf7a', '#4f8cff', '#ff5d73', '#ffd86b', '#c792ea', '#ffffff'];
   for (let i = 0; i < n; i++) {
     const d = document.createElement('div');
@@ -5432,6 +5608,7 @@ function showRankUp(lv) {
     `<p>Lv.${lv} · 지을 수 있는 층 ${rankFloorText(lv)} · 대출 한도 ${fmtMoney(CONFIG.BANK.LIMITS[lv - 1] || 0)}</p>` +
     `<p><b>새로 열린 시설</b><br>${escHtml(unlockNames(lv))}</p><p class="tapNote">탭하면 닫힙니다</p>`;
   showOverlay('rankup', html, [], '');
+  sfx('rankup');
   confetti(80);
 }
 function gameRecord(days) {
@@ -5572,18 +5749,85 @@ function buildSaveData() {
     rank: G.rank, history: G.history, loan: G.loan, negDays: G.negDays, bankrupt: G.bankrupt,
     daySample: G.daySample, dayFireDamage: G.dayFireDamage, evalWeek: G.evalWeek, ending: G.ending, stats: G.stats,
     cam: { x: cam.x, y: cam.y, zoom: cam.zoom },
-    facilities: Array.from(R.facMap.values()),
+    // v6: 기본값과 같은 필드·다시 계산할 수 있는 필드는 뺀다(불러올 때 expandDefaults로 다시 채운다)
+    facilities: Array.from(R.facMap.values(), compactFacility),
     // 바깥 손님은 저장하지 않는다(불러올 때 엘리베이터 목록에서도 빠진다)
-    people: Array.from(R.personMap.values()).filter(p => !isTransient(p)),
+    people: Array.from(R.personMap.values()).filter(p => !isTransient(p)).map(compactPerson),
   };
 }
+/* ---------- 저장 크기 줄이기(v6) ----------
+ *  - 기본값과 같은 필드는 빼고, 불러올 때 SAVE_DEFAULTS로 다시 채운다
+ *  - 다시 계산하는 필드(입주자 목록·주차면·방 안 인원·자리 잡기·걸음 모양·맡은 일)는 저장하지 않는다
+ *  - 지난 일과는 빼고, 소수는 셋째 자리까지 */
+const SAVE_DEFAULTS = {
+  fac: { moveInAt: null, reason: null, fire: null, fireSince: null, fireNextSide: null, fireNextUp: null, damagedAt: null, damageLeft: false },
+  store: { closedUntil: null, theftAt: null, theftDay: null, todayCustomers: 0, lowDays: 0, hist: [], reletAt: null, evicted: false,
+    movedInDay: null, spawnLeft: 0, spawnRate: 0, curAudience: 0, lastAudience: null },
+  hotel: { cleanJob: null, cleanExtAt: null, checkoutAt: null, checkinAt: null, rollDay: -1, todayLodging: 0, hist7: [], groupStress: [], guestStayed: false, lastStay: null },
+  tenancy: { unhappyDays: 0, reletAt: null, evicted: false },
+  parking: { usesToday: 0, feeToday: 0 },
+  stair: { usesToday: 0 },
+  person: { route: null, seg: 0, goal: null, dirX: 1, stress: 0, waitSince: null, stressFrom: null, tripWalk: 0, tripUp: 0, tripDown: 0, stairT: 0,
+    where: null, seat: -1, stayUntil: null, routine: null, checkout: false, hasCar: false, parkedAt: null, parkSlot: -1,
+    collapsed: null, treating: false, stressNote: null, floor: 1 },
+};
+const SAVE_DROP = { fac: ['tenants', 'slots', 'inside', 'incoming', 'spawnAcc'], person: ['walkPhase', 'job', 'svc'] };
+const facDefaultsCache = {};
+function facDefaults(type) {
+  let d = facDefaultsCache[type]; if (d) return d;
+  const T = FT[type] || {};
+  d = Object.assign({}, SAVE_DEFAULTS.fac, T.store ? SAVE_DEFAULTS.store : null, T.hotel ? SAVE_DEFAULTS.hotel : null,
+    T.tenancy ? SAVE_DEFAULTS.tenancy : null, T.parking ? SAVE_DEFAULTS.parking : null, T.isStair ? SAVE_DEFAULTS.stair : null);
+  return (facDefaultsCache[type] = d);
+}
+function isDefaultVal(v, d) { return v === d || (Array.isArray(d) && Array.isArray(v) && !v.length && !d.length); }
+function compactObj(o, defs, drop) {
+  const out = {};
+  for (const k in o) {
+    const v = o[k];
+    if (v === undefined || drop.indexOf(k) >= 0) continue;
+    if (Object.prototype.hasOwnProperty.call(defs, k) && isDefaultVal(v, defs[k])) continue;
+    out[k] = v;
+  }
+  return out;
+}
+function compactFacility(f) {
+  const o = compactObj(f, facDefaults(f.type), SAVE_DROP.fac);
+  if (o.top === o.floor) delete o.top; // 한 층짜리는 불러올 때 top = floor
+  return o;
+}
+function compactPerson(p) {
+  const o = compactObj(p, SAVE_DEFAULTS.person, SAVE_DROP.person);
+  const r = p.routine; // 이미 지난 일과는 저장하지 않는다(steps[i]부터)
+  if (r && Array.isArray(r.steps) && r.i > 0) o.routine = { day: r.day, steps: r.steps.slice(r.i), i: 0 };
+  return o;
+}
+function expandDefaults(o, defs) {
+  for (const k in defs) if (!Object.prototype.hasOwnProperty.call(o, k)) o[k] = Array.isArray(defs[k]) ? [] : defs[k];
+  return o;
+}
+function roundReplacer(k, v) { return typeof v === 'number' && v % 1 !== 0 && isFinite(v) ? Math.round(v * 1000) / 1000 : v; }
+function saveJson(data) { return JSON.stringify(data, roundReplacer); }
+
+const SAVE_INFO = { bytes: 0, ms: 0, at: 0 }; // 마지막 저장 크기(글자 수)·걸린 시간·시각(성능 표시·자동 저장)
 function saveGame(manual) {
   if (!G) return;
+  const t0 = performance.now();
+  SAVE_INFO.at = t0; // 실패해도 바로 다시 시도하지 않는다
   try {
-    localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(buildSaveData()));
+    const json = saveJson(buildSaveData());
+    localStorage.setItem(CONFIG.SAVE_KEY, json);
+    SAVE_INFO.bytes = json.length; SAVE_INFO.ms = performance.now() - t0;
     if (manual) toast('저장했습니다');
+    if (json.length > CONFIG.SAVE_WARN_BYTES) {
+      const today = new Date().toDateString(); // 하루 한 번(실제 날짜)
+      if (SETTINGS.saveWarnDate !== today) {
+        SETTINGS.saveWarnDate = today; saveSettings();
+        toast(`저장 공간이 거의 찼습니다 — 저장 코드를 내보내 두세요 (${(json.length / 1048576).toFixed(1)}MB)`, 'bad', 6000);
+      }
+    }
   } catch (err) {
-    toast('저장하지 못했습니다: ' + (err && err.message ? err.message : err), 'bad');
+    toast('저장하지 못했습니다: ' + (err && err.message ? err.message : err) + ' — 저장 코드를 내보내 두세요', 'bad', 5000);
   }
 }
 // 저장 형식이 바뀌면 여기서 옛 형식을 새 형식으로 바꾼다
@@ -5662,11 +5906,16 @@ function migrateSave(data) {
     data.stats = Object.assign(P.stats, { incidents: Array.isArray(data.incidentLog) ? data.incidentLog.length : 0 });
     v = 5;
   }
+  if (v === 5) {
+    // v5 → v6: 저장 크기 줄이기 — v6은 기본값 필드를 빼고 저장한다. v5 저장은 모든 필드를 갖고 있으므로 그대로 읽고,
+    // 빠진 필드는 loadFromData에서 expandDefaults로 채운다(구조는 같다)
+    v = 6;
+  }
   data.version = v;
   return data;
 }
 function encodeSave(data) {
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  const bytes = new TextEncoder().encode(saveJson(data));
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return 'MCR1.' + btoa(bin);
@@ -5722,6 +5971,7 @@ function loadFromData(raw) {
   for (const f of data.facilities) {
     if (!f || !FT[f.type] || typeof f.id !== 'number') continue;
     const T = FT[f.type];
+    expandDefaults(f, facDefaults(f.type)); // v6: 빠진 기본값 필드를 채운다
     if (f.top == null) f.top = f.floor;
     if (T.placement === 'block') f.top = f.floor + (T.height || 1) - 1;
     f.tenants = Array.isArray(f.tenants) ? f.tenants : [];
@@ -5766,6 +6016,10 @@ function loadFromData(raw) {
     if (!p || typeof p.id !== 'number' || !PERSON_ROLES[p.role]) continue;
     if (PERSON_ROLES[p.role].transient) continue;            // 바깥 손님은 불러오지 않는다
     if (R.personMap.has(p.id) || !R.facMap.has(p.home)) continue; // 집·사무실·객실이 있어야 한다
+    expandDefaults(p, SAVE_DEFAULTS.person); // v6: 빠진 기본값 필드를 채운다
+    if (typeof p.walkPhase !== 'number' || !isFinite(p.walkPhase)) p.walkPhase = Math.random() * 6;
+    if (typeof p.x !== 'number' || !isFinite(p.x)) p.x = streetX(-1);
+    if (typeof p.floor !== 'number' || !isFinite(p.floor)) p.floor = 1;
     p.stress = clamp(Number(p.stress) || 0, 0, SC.MAX);
     p.where = typeof p.where === 'number' ? p.where : (p.state === 'inside' ? p.home : null);
     p.seat = typeof p.seat === 'number' ? p.seat : -1;
@@ -5949,8 +6203,13 @@ function newGame() {
   saveGame();
 }
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'hidden') saveGame();
-  else lastFrameTs = 0; // 돌아왔을 때 지난 시간을 계산하지 않는다
+  if (document.visibilityState === 'hidden') {
+    saveGame();
+    if (AUDIO.ctx && AUDIO.ctx.state === 'running') { try { const pr = AUDIO.ctx.suspend(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* 무시 */ } }
+  } else {
+    lastFrameTs = 0; // 돌아왔을 때 지난 시간을 계산하지 않는다
+    audioResume();   // iPhone은 막을 수 있다 — 그러면 다음 탭에서 audioUnlock이 다시 연다
+  }
 });
 window.addEventListener('pagehide', function () { saveGame(); });
 
@@ -5981,6 +6240,9 @@ function openDevMenu() {
     { label: '응급 환자 일으키기', onClick: () => { closeModal(); devCollapse(); } },
     { label: '도난 일으키기', onClick: () => { closeModal(); devTheft(); } },
     { label: '위생 문제 일으키기', onClick: () => { closeModal(); devHygiene(); } },
+    { label: `성능 표시: ${onOff(SETTINGS.perf)}`, cls: SETTINGS.perf ? 'on' : '', onClick: () => {
+      SETTINGS.perf = !SETTINGS.perf; saveSettings(); applyPerfVisible(); openDevMenu();
+    } },
     { label: '닫기', onClick: closeModal },
   ]);
 }
@@ -6069,26 +6331,540 @@ function devResetStress() {
 }
 
 /* =====================================================================
+ * 설정 — CONFIG.SETTINGS_KEY에 따로 저장(새 게임에도 유지). 사건·사고 켜기는 게임 저장(G.incidentsOn)
+ * ===================================================================== */
+const SETTINGS = { sfx: true, music: false, volume: CONFIG.SOUND.VOLUME, nightFF: true, perf: false, saveWarnDate: '' };
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CONFIG.SETTINGS_KEY) || 'null');
+    if (!s || typeof s !== 'object') return;
+    for (const k of ['sfx', 'music', 'nightFF', 'perf']) if (typeof s[k] === 'boolean') SETTINGS[k] = s[k];
+    if (typeof s.volume === 'number' && isFinite(s.volume)) SETTINGS.volume = clamp(s.volume, 0, 1);
+    if (typeof s.saveWarnDate === 'string') SETTINGS.saveWarnDate = s.saveWarnDate;
+  } catch (_) { /* 설정이 망가졌으면 기본값 */ }
+}
+function saveSettings() { try { localStorage.setItem(CONFIG.SETTINGS_KEY, JSON.stringify(SETTINGS)); } catch (_) { /* 무시 */ } }
+function onOff(v) { return v ? '켜짐' : '꺼짐'; }
+function openSettings() {
+  const vol = Math.round(SETTINGS.volume * 100), N = CONFIG.NIGHT_FF;
+  const html = `<div class="setRow"><span>음량</span><input id="volRange" type="range" min="0" max="100" step="5" value="${vol}"><span id="volVal" class="val">${vol}%</span></div>` +
+    `<p style="font-size:12px;color:#9aa4c0">밤 빨리 감기: ${fmtHM(N.FROM)}~${fmtHM(N.TO)}에는 지금 속도의 ${N.MULT}배로 진행합니다(최대 ${N.MAX}배, 화재 중에는 멈춤). ` +
+    '소리·밤 빨리 감기 설정은 이 기기에 따로 저장되어 새 게임에도 유지됩니다. 사건·사고 설정은 게임 저장에 들어갑니다.</p>';
+  const card = openModal('설정', html, [
+    { label: `효과음: ${onOff(SETTINGS.sfx)}`, cls: SETTINGS.sfx ? 'on' : '', onClick: () => {
+      SETTINGS.sfx = !SETTINGS.sfx; saveSettings(); applyAudioSettings(); if (SETTINGS.sfx) { audioUnlock(); setTimeout(() => sfx('click'), 60); }
+      openSettings();
+    } },
+    { label: `배경음: ${onOff(SETTINGS.music)}`, cls: SETTINGS.music ? 'on' : '', onClick: () => {
+      SETTINGS.music = !SETTINGS.music; saveSettings(); applyAudioSettings(); if (SETTINGS.music) audioUnlock();
+      openSettings();
+    } },
+    { label: `밤 빨리 감기: ${onOff(SETTINGS.nightFF)}`, cls: SETTINGS.nightFF ? 'on' : '', onClick: () => {
+      SETTINGS.nightFF = !SETTINGS.nightFF; saveSettings(); openSettings();
+    } },
+    { label: `사건·사고: ${onOff(G.incidentsOn)}`, cls: G.incidentsOn ? 'on' : '', onClick: () => {
+      G.incidentsOn = !G.incidentsOn;
+      saveGame();
+      toast(G.incidentsOn ? '사건·사고가 일어납니다' : '사건·사고가 일어나지 않습니다(진행 중인 화재는 계속됩니다)');
+      openSettings();
+    } },
+    { label: '메뉴로', onClick: openMenu },
+    { label: '닫기', onClick: closeModal },
+  ]);
+  const r = card.querySelector('#volRange'), val = card.querySelector('#volVal');
+  r.addEventListener('input', () => { SETTINGS.volume = clamp(Number(r.value) / 100, 0, 1); val.textContent = r.value + '%'; applyAudioSettings(); });
+  r.addEventListener('change', () => { saveSettings(); sfx('click'); });
+}
+
+/* =====================================================================
+ * 소리 — WebAudio로 코드에서 합성(소리 파일 없음)
+ *  AudioContext는 첫 탭·클릭 때 만들고(iPhone Safari 규칙), 효과음·배경음이 모두 꺼져 있으면 만들지 않는다.
+ *  master(음량) ← sfx(효과음 켜기) / music(배경음 켜기)
+ * ===================================================================== */
+const AUDIO = { ctx: null, master: null, sfx: null, music: null, noiseBuf: null, recent: {}, mus: null };
+function audioWanted() { return SETTINGS.sfx || SETTINGS.music; }
+function audioResume() {
+  const c = AUDIO.ctx; if (!c || c.state === 'running' || document.hidden || !audioWanted()) return;
+  try { const pr = c.resume(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* 무시 */ }
+}
+function audioUnlock() {
+  if (!audioWanted()) return;
+  try {
+    if (!AUDIO.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const c = new AC();
+      AUDIO.ctx = c;
+      AUDIO.master = c.createGain(); AUDIO.master.gain.value = SETTINGS.volume; AUDIO.master.connect(c.destination);
+      AUDIO.sfx = c.createGain(); AUDIO.sfx.gain.value = SETTINGS.sfx ? 1 : 0; AUDIO.sfx.connect(AUDIO.master);
+      AUDIO.music = c.createGain(); AUDIO.music.gain.value = SETTINGS.music ? 1 : 0; AUDIO.music.connect(AUDIO.master);
+      // iOS: 사용자 조작 안에서 무음 버퍼를 한 번 재생해 소리를 연다
+      const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0);
+    }
+    audioResume();
+    if (SETTINGS.music) musicStart();
+  } catch (_) { /* 소리를 못 내는 환경이면 조용히 넘어간다 */ }
+}
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, audioUnlock, true));
+// 버튼 탭 소리(효과음이 꺼져 있으면 sfx가 아무것도 하지 않는다)
+document.addEventListener('click', function (e) {
+  const b = e.target && e.target.closest ? e.target.closest('.btn, #rankBadge, #pop') : null;
+  if (b && !b.disabled) sfx('click');
+}, true);
+// iOS Safari: :active 눌림 효과가 보이게
+document.addEventListener('touchstart', function () {}, { passive: true });
+function applyAudioSettings() {
+  const c = AUDIO.ctx; if (!c) return;
+  const t = c.currentTime;
+  AUDIO.master.gain.setTargetAtTime(SETTINGS.volume, t, 0.02);
+  AUDIO.sfx.gain.setTargetAtTime(SETTINGS.sfx ? 1 : 0, t, 0.02);
+  AUDIO.music.gain.setTargetAtTime(SETTINGS.music ? 1 : 0, t, 0.3);
+  if (!SETTINGS.music) musicStop();
+  if (!audioWanted()) { try { const pr = c.suspend(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* 무시 */ } }
+}
+function sfxOk() { return SETTINGS.sfx && SETTINGS.volume > 0 && AUDIO.ctx && AUDIO.ctx.state === 'running' && !document.hidden; }
+// 같은 소리는 1초에 SOUND.MAX_PER_SEC번까지
+function sfx(name) {
+  if (!sfxOk()) return;
+  const fn = SFX[name]; if (!fn) return;
+  const now = performance.now();
+  const list = AUDIO.recent[name] || (AUDIO.recent[name] = []);
+  while (list.length && now - list[0] > 1000) list.shift();
+  if (list.length >= CONFIG.SOUND.MAX_PER_SEC) return;
+  list.push(now);
+  try { fn(AUDIO.ctx, AUDIO.ctx.currentTime + 0.01); } catch (_) { /* 무시 */ }
+}
+// 엘리베이터 도착 '딩': 그 승강로가 화면에 보이고 충분히 확대돼 있고, 8배속 미만일 때만
+function maybeDing(e, f) {
+  if (!sfxOk() || UI.effSpeed > CONFIG.SOUND.DING_MAX_SPEED || cam.zoom < CONFIG.SOUND.DING_MIN_ZOOM) return;
+  const v = UI.view; if (!v || f < v.fMin || f > v.fMax) return;
+  if ((e.x + e.w) * CW < v.l || e.x * CW > v.r) return;
+  sfx('ding');
+}
+// o: { type, vol, to(끝 주파수), slide(미끄러지는 시간), attack, dest }
+function tone(c, t, freq, dur, o) {
+  o = o || {};
+  const osc = c.createOscillator(), g = c.createGain();
+  osc.type = o.type || 'sine';
+  osc.frequency.setValueAtTime(freq, t);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + (o.slide || dur));
+  const v = o.vol == null ? 0.15 : o.vol, a = o.attack || 0.005;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(v, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g); g.connect(o.dest || AUDIO.sfx);
+  osc.start(t); osc.stop(t + dur + 0.05);
+}
+function getNoiseBuf(c) {
+  if (!AUDIO.noiseBuf) {
+    const n = c.sampleRate, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    AUDIO.noiseBuf = b;
+  }
+  return AUDIO.noiseBuf;
+}
+// 필터를 건 잡음: o: { filter, freq, to, q, vol, attack, dest }
+function noiseHit(c, t, dur, o) {
+  const src = c.createBufferSource(); src.buffer = getNoiseBuf(c); src.loop = true;
+  const f = c.createBiquadFilter(); f.type = o.filter || 'lowpass'; f.frequency.setValueAtTime(o.freq || 1000, t);
+  if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+  if (o.q) f.Q.value = o.q;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(o.vol || 0.2, t + (o.attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(o.dest || AUDIO.sfx);
+  src.start(t); src.stop(t + dur + 0.05);
+}
+const SFX = {
+  click: (c, t) => tone(c, t, 1500, 0.045, { type: 'triangle', vol: 0.06, to: 950 }),
+  build: (c, t) => { // '뚝딱' 두 음
+    tone(c, t, 330, 0.09, { type: 'square', vol: 0.06, to: 250 }); noiseHit(c, t, 0.05, { filter: 'bandpass', freq: 1800, q: 2, vol: 0.12 });
+    tone(c, t + 0.13, 520, 0.11, { type: 'square', vol: 0.06, to: 400 }); noiseHit(c, t + 0.13, 0.05, { filter: 'bandpass', freq: 2500, q: 2, vol: 0.12 });
+  },
+  demolish: (c, t) => { // 낮은 잡음이 짧게 무너지는 소리
+    noiseHit(c, t, 0.65, { filter: 'lowpass', freq: 900, to: 110, vol: 0.28, attack: 0.01 });
+    tone(c, t, 120, 0.5, { vol: 0.2, to: 45 });
+  },
+  movein: (c, t) => { [1046.5, 1318.5, 1568].forEach((f, i) => tone(c, t + i * 0.08, f, 0.7, { vol: 0.08 })); },
+  coin: (c, t) => { tone(c, t, 987.8, 0.08, { type: 'square', vol: 0.05 }); tone(c, t + 0.08, 1318.5, 0.42, { type: 'square', vol: 0.05 }); },
+  loss: (c, t) => { tone(c, t, 233.1, 0.22, { type: 'triangle', vol: 0.14 }); tone(c, t + 0.22, 174.6, 0.45, { type: 'triangle', vol: 0.14 }); },
+  ding: (c, t) => { tone(c, t, 1568, 0.6, { vol: 0.06 }); tone(c, t, 3136, 0.25, { vol: 0.015 }); },
+  siren: (c, t) => { // 짧은 사이렌(오르내림 세 번)
+    const osc = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(650, t);
+    for (let i = 0; i < 3; i++) { osc.frequency.linearRampToValueAtTime(1050, t + i * 0.4 + 0.2); osc.frequency.linearRampToValueAtTime(650, t + i * 0.4 + 0.4); }
+    f.type = 'lowpass'; f.frequency.value = 2400;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.03);
+    g.gain.setValueAtTime(0.05, t + 1.1); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+    osc.connect(f); f.connect(g); g.connect(AUDIO.sfx); osc.start(t); osc.stop(t + 1.3);
+  },
+  alarm: (c, t) => { for (let i = 0; i < 3; i++) tone(c, t + i * 0.16, 880, 0.1, { type: 'square', vol: 0.05 }); },
+  rankup: (c, t) => { // 올라가는 아르페지오 팡파르
+    const n = [523.3, 659.3, 784, 1046.5];
+    n.forEach((f, i) => tone(c, t + i * 0.11, f, 0.25, { type: 'triangle', vol: 0.12 }));
+    n.forEach(f => tone(c, t + 0.46, f, 0.9, { type: 'triangle', vol: 0.06 }));
+  },
+  boom: (c, t) => { // 불꽃 '펑'과 반짝임
+    noiseHit(c, t, 0.7, { filter: 'lowpass', freq: 700, to: 90, vol: 0.25, attack: 0.004 });
+    tone(c, t, 90, 0.45, { vol: 0.18, to: 40 });
+    for (let i = 0; i < 5; i++) tone(c, t + 0.15 + Math.random() * 0.5, 2200 + Math.random() * 2200, 0.12, { vol: 0.02 });
+  },
+  bankrupt: (c, t) => { // 내려가는 음
+    [392, 349.2, 311.1, 261.6].forEach((f, i) => tone(c, t + i * 0.28, f, 0.3, { type: 'triangle', vol: 0.13 }));
+    tone(c, t + 1.12, 261.6, 1.1, { type: 'triangle', vol: 0.13, to: 130.8, slide: 1.0 });
+  },
+};
+
+/* 배경음 — 잔잔한 패드 화음 진행(낮은 밝게·밤은 단조 색) + 낮의 작은 도시 소음. 배경음을 켰을 때만 */
+function musicStart() {
+  const c = AUDIO.ctx; if (!c || AUDIO.mus || !SETTINGS.music) return;
+  const filt = c.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 1400; filt.connect(AUDIO.music);
+  const src = c.createBufferSource(); src.buffer = getNoiseBuf(c); src.loop = true;
+  const nf = c.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 450;
+  const ng = c.createGain(); ng.gain.value = 0;
+  src.connect(nf); nf.connect(ng); ng.connect(AUDIO.music); src.start();
+  AUDIO.mus = { filt, src, ng, next: 0, idx: 0, timer: setInterval(musicTick, 1000) };
+  musicTick();
+}
+function musicIsDay() {
+  if (!G) return true;
+  const h = minuteOfDay(G.time) / 60, M = CONFIG.MUSIC;
+  return h >= M.DAY_FROM && h < M.DAY_TO;
+}
+function musicTick() {
+  const M = AUDIO.mus, c = AUDIO.ctx; if (!M || !c || c.state !== 'running') return;
+  const day = musicIsDay(), now = c.currentTime, len = CONFIG.MUSIC.CHORD_SEC;
+  M.ng.gain.setTargetAtTime(day ? CONFIG.MUSIC.CITY_GAIN : 0, now, 1.5);
+  M.filt.frequency.setTargetAtTime(day ? 1700 : 900, now, 2);
+  if (M.next < now) M.next = now + 0.05;
+  while (M.next < now + 1.5) {
+    const prog = day ? CONFIG.MUSIC.DAY : CONFIG.MUSIC.NIGHT;
+    for (const f of prog[M.idx % prog.length]) padVoice(c, M, M.next, f, len);
+    M.idx++; M.next += len;
+  }
+}
+function padVoice(c, M, t, f, len) {
+  const o1 = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+  o1.type = 'triangle'; o2.type = 'sine'; o1.frequency.value = f; o2.frequency.value = f * 1.004;
+  const v = CONFIG.MUSIC.PAD_GAIN / 2;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + len * 0.35);
+  g.gain.setValueAtTime(v, t + len * 0.75); g.gain.linearRampToValueAtTime(0.0001, t + len * 1.15);
+  o1.connect(g); o2.connect(g); g.connect(M.filt);
+  o1.start(t); o2.start(t); o1.stop(t + len * 1.2); o2.stop(t + len * 1.2);
+}
+function musicStop() {
+  const M = AUDIO.mus; if (!M) return;
+  AUDIO.mus = null;
+  clearInterval(M.timer);
+  try { M.src.stop(); } catch (_) { /* 무시 */ }
+  try { M.filt.disconnect(); M.ng.disconnect(); } catch (_) { /* 무시 */ }
+}
+
+/* =====================================================================
+ * 도움말
+ * ===================================================================== */
+function openHelp() {
+  const E = CONFIG.ELEVATOR, X = CONFIG.EXPRESS, ST = CONFIG.STAIR, B = CONFIG.BANK;
+  const sec = (t, body) => `<h3>${t}</h3><p>${body}</p>`;
+  const html = '<div class="help">' +
+    sec('받침 규칙', '2층 이상은 바로 아래층에 칸(로비·바닥·시설)이 있어야 지을 수 있습니다. 1층과 B1은 땅이 받칩니다. B2 아래는 바로 위 지하층이 있어야 팔 수 있습니다. 위층(또는 아래 지하층)이 얹혀 있는 칸은 철거할 수 없습니다.') +
+    sec('엘리베이터와 스카이 로비', `일반 엘리베이터는 모든 층에 서고 정원 ${E.CAPACITY}명, 최대 ${E.MAX_SPAN}개 층입니다. 급행은 정원 ${X.CAPACITY}명으로 빠르지만 1층·스카이 로비(${SKY_TEXT})·구간 양 끝에만 섭니다. 스카이 로비에 로비를 깔면 급행에서 일반 엘리베이터로 갈아탑니다. 승강로마다 칸을 ${CONFIG.MAX_CARS_PER_SHAFT}대까지 늘릴 수 있습니다.`) +
+    sec('계단 한도', `계단은 두 층을 잇습니다. 한 번 이동할 때 계단으로 오를 수 있는 건 ${ST.MAX_UP_PER_TRIP}개 층, 내려갈 수 있는 건 ${ST.MAX_DOWN_PER_TRIP}개 층까지입니다. 계단을 쓰면 스트레스가 쌓입니다.`) +
+    sec('스트레스와 퇴거', `엘리베이터를 ${SC.WAIT_GRACE_MIN}분 넘게 기다리거나, 계단을 쓰거나, ${SC.WALK_FREE_CELLS}칸 넘게 걸으면 스트레스가 오릅니다. 방 안과 빌딩 밖에서는 줄어듭니다. 사무실·주거의 평균 스트레스가 ${SC.UNHAPPY_AT} 이상인 날이 ${SC.EVICT_DAYS}일 이어지면 퇴거하고, ${SC.RELET_DAYS}일 뒤 다시 임대합니다. '스트레스 보기'로 확인하세요.`) +
+    sec('공실과 입주', `새 방은 공실입니다. 거리에서 갈 수 있으면 게임 시간 ${CONFIG.MOVE_IN_DELAY_MIN[0] / 60}~${CONFIG.MOVE_IN_DELAY_MIN[1] / 60}시간 안에 입주합니다. 길이 없으면 '공실 !'로 표시되고 정보 패널에 이유가 나옵니다.`) +
+    sec('매장·호텔', `카페·식당·상가·영화관은 업체가 입점해 영업 시간에 손님을 받고, 0시에 손님 수만큼 매출이 들어옵니다. 손님이 하루 기준에 못 미치는 날이 ${CONFIG.STORE_LEAVE.LEAVE_DAYS}일 이어지면 업체가 나갑니다. 호텔 객실은 ${fmtHM(CONFIG.HOTEL.CHECKIN_FROM)}부터 체크인, 다음 날 아침 체크아웃 때 숙박비를 받고 청소가 끝나야 다시 손님을 받습니다.`) +
+    sec('지하와 주차', `지하(B1~${floorLabel(CONFIG.MIN_FLOOR)})는 지하 바닥을 먼저 파야 합니다. B1에는 매장을 둘 수 있습니다. 주차장은 지하에만 짓고, 차가 있는 사람은 빈 주차면에서 드나듭니다. 빈 자리가 없으면 스트레스가 오릅니다. 바깥 손님은 주차 요금을 냅니다.`) +
+    sec('관리 시설 관할', `보안실·의료실·청소실은 있는 층의 위아래 ${CONFIG.SERVICE_RANGE}개 층을 맡습니다. 보안실은 화재 진화와 도난 방지, 의료실은 응급 환자 치료와 방 안 회복 ${CONFIG.MEDICAL_REST_MULT}배, 청소실은 호텔 청소와 위생 문제 방지를 맡습니다. '관할 보기'로 범위를 볼 수 있습니다.`) +
+    sec('사건', `빌딩이 ${INC.FIRE_MIN_FLOOR}층 이상이면 화재가 날 수 있습니다. 불은 옆과 위로 번지고, 꺼진 시설은 손상되어 수리해야 합니다(${INC.DAMAGE_LEAVE_DAYS}일 방치하면 입주자가 떠남). 관할 밖이면 소방대·구급차·외부 업체가 늦게 오고 돈이 듭니다. 위생 문제·도난·응급 환자도 있습니다. 설정에서 사건·사고를 끌 수 있습니다.`) +
+    sec('등급', `매일 0시에 다음 등급 조건을 검사해 한 단계씩 오릅니다. 등급이 오르면 더 높은 층·지하와 새 시설이 열리고 대출 한도가 늘어납니다. 최고 등급에서 ${CONFIG.OBSERVATORY.FLOOR}층에 하늘정원 전망대를 지으면 평가 주간이 시작되고, ${CONFIG.EVAL.DAYS}일 연속 기준을 지키면 마천루 인증을 받습니다.`) +
+    sec('은행과 파산', `은행에서 ${fmtMoney(B.STEP)} 단위로 빌리고 갚습니다. 매일 0시에 잔액의 ${(B.DAILY_RATE * 100).toFixed(1)}%를 이자로 냅니다. 자금이 마이너스인 채로 정산을 ${B.BANKRUPT_DAYS}번 맞으면 파산합니다.`) +
+    sec('시간과 정산', `1배속에서 게임 1시간은 실제 ${CONFIG.REAL_SEC_PER_GAME_HOUR}초입니다. 속도 버튼으로 멈추거나 2·4·8배로 빠르게 할 수 있고, 설정의 밤 빨리 감기를 켜면 ${fmtHM(CONFIG.NIGHT_FF.FROM)}~${fmtHM(CONFIG.NIGHT_FF.TO)}에는 ${CONFIG.NIGHT_FF.MULT}배로 지나갑니다(🌙▶▶). 매일 0시에 임대료·관리비·매장 매출을 받고 운영비를 냅니다.`) +
+    '</div>';
+  openModal('도움말', html, [
+    { label: '튜토리얼 다시 보기', onClick: () => { closeModal(); tutStart(); } },
+    { label: '메뉴로', onClick: openMenu },
+    { label: '닫기', onClick: closeModal },
+  ]);
+}
+
+/* =====================================================================
+ * 튜토리얼 — 말풍선이 버튼이나 위치를 가리키고, 플레이어가 그 행동을 하면 다음 단계로.
+ *  각 단계: title, view() → { text(HTML), el(가리킬 요소) | rect(화면 좌표 {x,y,w,h}), scroll(가로 목록 안 버튼) },
+ *           done() → 다 했는가(없으면 manual: '다음' 버튼으로 넘어간다)
+ *  들어올 때 이미 해 둔 단계는 설명과 '다음' 버튼만 보인다. 완료 여부는 CONFIG.TUTORIAL_KEY
+ * ===================================================================== */
+const TUT = { active: false, i: 0, flags: {}, preDone: false, textKey: '', btnKey: '', scrolled: '' };
+function tutIsDone() { try { return localStorage.getItem(CONFIG.TUTORIAL_KEY) === '1'; } catch (_) { return false; } }
+function tutMarkDone() { try { localStorage.setItem(CONFIG.TUTORIAL_KEY, '1'); } catch (_) { /* 무시 */ } }
+function lobbyCellsOn1() { let n = 0; for (const f of facsOfType('lobby')) if (f.floor === 1) n++; return n; }
+// 1층에서 가장 길게 이어진 로비 구간 { x0, x1 }
+function tutLobbyRun() {
+  let best = null, s = -1;
+  for (let c = 0; c <= GW; c++) {
+    const f = c < GW ? facAt(1, c) : null;
+    if (f && f.type === 'lobby') { if (s < 0) s = c; continue; }
+    if (s >= 0 && (!best || c - 1 - s > best.x1 - best.x0)) best = { x0: s, x1: c - 1 };
+    s = -1;
+  }
+  return best;
+}
+// 로비 옆의 비어 있는 2칸(1~3층)
+function tutShaftX() {
+  const run = tutLobbyRun(), free = x => { for (let f = 1; f <= 3; f++) for (let c = x; c < x + 2; c++) if (c < 0 || c >= GW || cellAt(f, c)) return false; return true; };
+  if (run) { if (free(run.x1 + 1)) return run.x1 + 1; if (free(run.x0 - 2)) return run.x0 - 2; }
+  for (let x = 0; x <= GW - 2; x++) if (free(x)) return x;
+  return 16;
+}
+function tutHasElevator() {
+  for (const e of R.elevators) if (e.floor <= 1 && topOf(e) >= 3) return true;
+  return false;
+}
+function worldRectToClient(x0, x1, f0, f1) { // 칸 x0~x1(끝 제외), 층 f0~f1
+  const r = cv.getBoundingClientRect();
+  const a = worldToScreen(x0 * CW, -f1 * FH), b = worldToScreen(x1 * CW, -(f0 - 1) * FH);
+  return { x: r.left + a.x, y: r.top + a.y, w: b.x - a.x, h: b.y - a.y };
+}
+// 분류 탭 → 도구 버튼 순서로 가리킨다. 이미 그 도구를 골랐으면 null
+function tutToolStep(cat, key) {
+  if (UI.tool === key) return null;
+  const name = FT[key] ? (FT[key].toolName || FT[key].name) : key;
+  if (UI.category !== cat) {
+    const c = CATEGORIES.find(x => x.key === cat);
+    return { el: document.querySelector(`#tabs .tab[data-cat="${cat}"]`), text: `아래 <b>'${c ? c.name : cat}'</b> 탭을 누르세요.`, scroll: true };
+  }
+  return { el: document.querySelector(`#tools .tool[data-tool="${key}"]`), text: `<b>'${escHtml(name)}'</b>을(를) 누르세요.`, scroll: true };
+}
+// 지금 미리보기가 그 시설이고 지을 수 있으면 '건설' 버튼을 가리킨다. 못 지으면 이유
+function tutPreview(key, okFn) {
+  const pv = UI.preview;
+  if (!pv || pv.typeKey !== key || !pv.res) return { reason: '' };
+  if (pv.res.ok && (!okFn || okFn(pv.res))) return { build: { el: $('buildOk'), text: '좋아요! 아래 <b>건설</b> 버튼을 누르세요.' } };
+  return { reason: pv.res.ok ? '' : `<br><span style="color:#b3261e">⚠ ${escHtml(pv.res.reason)}</span>` };
+}
+const TUT_STEPS = [
+  { title: '마천루', manual: true, view: () => ({
+    text: '층을 올리고 사람을 들여 빌딩 <b>등급</b>을 올리세요. 등급이 오르면 더 높이 짓고 새 시설이 열립니다.<br>' +
+      `최종 목표는 ${CONFIG.OBSERVATORY.FLOOR}층에 <b>하늘정원 전망대</b>를 짓고 <b>마천루 인증</b>을 받는 것입니다.` }) },
+  { title: '로비 깔기', done: () => lobbyCellsOn1() >= 6, view: () => {
+    const tt = tutToolStep('basic', 'lobby'); if (tt) return tt;
+    const n = lobbyCellsOn1(), pv = tutPreview('lobby', res => n + res.items.length >= 6);
+    if (pv.build) return pv.build;
+    return { rect: worldRectToClient(9, 15, 1, 1), text: `<b>1층</b>을 가로로 끌어 로비를 <b>6칸 이상</b> 고르세요 (지금 ${n}칸). 화면은 두 손가락으로 움직입니다.` + pv.reason };
+  } },
+  { title: '엘리베이터', done: tutHasElevator, view: () => {
+    const tt = tutToolStep('transit', 'elevator'); if (tt) return tt;
+    const pv = tutPreview('elevator', res => res.area.floor <= 1 && res.area.top >= 3);
+    if (pv.build) return pv.build;
+    const x = tutShaftX();
+    return { rect: worldRectToClient(x, x + 2, 1, 3), text: '로비 <b>바로 옆 빈 칸</b>의 <b>1층에서 위로 끌어</b> 3층 이상까지 운행 구간을 고르세요.' + pv.reason };
+  } },
+  { title: '받침 규칙과 사무실', done: () => facsOfType('office').size > 0, view: () => {
+    const rule = '<b>받침 규칙</b>: 2층 이상은 바로 아래층에 칸(로비·바닥·시설)이 있어야 지을 수 있어요.<br>';
+    const tt = tutToolStep('work', 'office'); if (tt) return { el: tt.el, scroll: true, text: rule + tt.text };
+    const pv = tutPreview('office'); if (pv.build) return pv.build;
+    const run = tutLobbyRun(), x = run ? clamp(run.x0, 0, GW - 6) : 9;
+    return { rect: worldRectToClient(x, x + 6, 2, 2), text: rule + '로비 바로 위 <b>2층</b>을 탭해 사무실(폭 6칸)을 놓으세요.' + pv.reason };
+  } },
+  { title: '주거 짓기', done: () => facsOfType('condo').size > 0, view: () => {
+    const tt = tutToolStep('work', 'condo'); if (tt) return { el: tt.el, scroll: true, text: '주거는 사람이 사는 집입니다. 매일 관리비를 내고, 들어올 때 입주금을 냅니다.<br>' + tt.text };
+    const pv = tutPreview('condo'); if (pv.build) return pv.build;
+    let o = null; for (const f of facsOfType('office')) { o = f; break; }
+    const x = o ? clamp(o.x, 0, GW - 4) : 9, fl = o ? o.floor + 1 : 3;
+    return { rect: worldRectToClient(x, x + 4, fl, fl), text: `사무실 위 <b>${floorLabel(fl)}</b>을 탭해 주거(폭 4칸)를 놓으세요. 엘리베이터가 닿는 층이어야 사람이 들어옵니다.` + pv.reason };
+  } },
+  { title: '공실과 입주', manual: true, view: () => {
+    let c = null; for (const f of facsOfType('condo')) { c = f; break; }
+    const H = CONFIG.MOVE_IN_DELAY_MIN;
+    return { rect: c ? worldRectToClient(c.x, c.x + c.w, c.floor, c.floor) : null,
+      text: `새 방은 처음엔 <b>공실</b>이에요. 거리에서 엘리베이터로 갈 수 있으면 게임 시간 ${H[0] / 60}~${H[1] / 60}시간 안에 입주자가 들어옵니다. ` +
+        "길이 끊겨 갈 수 없으면 <b>'공실 !'</b>로 표시되고, 시설을 탭하면 이유가 나옵니다." };
+  } },
+  { title: '시간과 정산', done: () => !!TUT.flags.speed, view: () => ({ el: $('speedBtns'),
+    text: '위쪽 버튼으로 시간을 멈추거나(❚❚) <b>1×·2×·4×·8×</b>로 빠르게 할 수 있어요. 매일 <b>0시</b>에 임대료·관리비를 받고 운영비를 내는 <b>정산</b>을 하고 결과를 알려 줍니다.<br>속도 버튼을 하나 눌러 보세요.' }) },
+  { title: '정보와 스트레스', done: () => !!(TUT.flags.info && TUT.flags.stress), view: () => {
+    if (!TUT.flags.info) {
+      if (UI.tool === 'info') {
+        let o = null; for (const f of facsOfType('office')) { o = f; break; }
+        return { rect: o ? worldRectToClient(o.x, o.x + o.w, o.floor, o.floor) : null, text: '시설을 탭하면 입주 상태·스트레스·수입을 볼 수 있어요.' };
+      }
+      return { el: document.querySelector('#tools .tool[data-tool="info"]'), scroll: true, text: "<b>'정보'</b>를 누르고 시설을 탭해 보세요. (도구 없이 시설을 탭해도 됩니다)" };
+    }
+    return { el: $('stressBtn'), scroll: true, text: "<b>'스트레스 보기'</b>를 켜 보세요. 엘리베이터를 오래 기다리거나 계단·먼 길을 걸으면 스트레스가 쌓이고, 높은 날이 이어지면 입주자가 떠납니다." };
+  } },
+  { title: '등급', done: () => !!TUT.flags.rank, view: () => ({ el: $('rankBadge'),
+    text: '왼쪽 위 <b>등급 배지</b>를 눌러 다음 등급 조건과 새로 열리는 시설을 확인하세요.' }) },
+  { title: '끝', manual: true, last: true, view: () => ({ el: $('menuBtn'),
+    text: "튜토리얼을 마쳤어요! 메뉴(☰)의 <b>'도움말'</b>에서 규칙을 다시 보고, <b>'설정'</b>에서 소리와 밤 빨리 감기를 바꿀 수 있어요." }) },
+];
+function tutStart() {
+  TUT.active = true; TUT.i = 0;
+  tutEnter();
+  $('tut').classList.remove('hidden');
+  tutUpdate();
+}
+function tutEnter() {
+  TUT.flags = {}; TUT.textKey = ''; TUT.btnKey = ''; TUT.scrolled = '';
+  const st = TUT_STEPS[TUT.i];
+  TUT.preDone = !!(st && !st.manual && st.done && st.done());
+}
+function tutNext() {
+  TUT.i++;
+  if (TUT.i >= TUT_STEPS.length) { tutEnd(true); return; }
+  tutEnter(); tutUpdate();
+}
+function tutEnd(completed) {
+  TUT.active = false;
+  tutMarkDone();
+  $('tut').classList.add('hidden');
+  if (completed) toast('튜토리얼 완료! 도움말은 메뉴(☰)에 있어요', 'good');
+}
+function tutSignal(kind, val) {
+  if (!TUT.active) return;
+  TUT.flags[kind] = val === undefined ? true : val;
+  tutUpdate();
+}
+function safeInsets() {
+  const cs = getComputedStyle($('safeProbe'));
+  return { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+}
+function tutUpdate() {
+  if (!TUT.active) return;
+  const layer = $('tut');
+  // 파산·엔딩 카드가 떠 있으면 잠시 숨긴다
+  const blocked = UI.overlay === 'ending' || UI.overlay === 'bankrupt';
+  layer.classList.toggle('hidden', blocked);
+  if (blocked) return;
+  const st = TUT_STEPS[TUT.i]; if (!st) { tutEnd(true); return; }
+  if (!st.manual && !TUT.preDone && st.done && st.done()) { tutNext(); return; }
+  const v = st.view() || {};
+  const manual = !!st.manual || TUT.preDone;
+  const bub = $('tutBubble');
+  // 버튼은 단계가 바뀔 때만 다시 만든다(누르는 중에 사라지지 않게). 글은 바뀔 때만 바꾼다
+  const btnKey = TUT.i + ':' + manual;
+  if (TUT.btnKey !== btnKey) {
+    TUT.btnKey = btnKey; TUT.textKey = '';
+    bub.innerHTML = '<div class="tstep"></div><div class="ttext"></div><div class="tbtns"></div>';
+    const bx = bub.querySelector('.tbtns');
+    const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.addEventListener('click', fn); bx.appendChild(b); };
+    if (manual) mk(st.last ? '완료' : TUT.i === 0 ? '시작하기' : '다음', 'primary', () => tutNext());
+    else mk('건너뛰기', '', () => tutNext());
+    if (!st.last) mk('튜토리얼 끝내기', '', () => tutEnd(false));
+  }
+  bub.querySelector('.tstep').textContent = `튜토리얼 ${TUT.i + 1}/${TUT_STEPS.length} · ${st.title}`;
+  const text = (v.text || '') + (TUT.preDone ? '<div style="font-size:12px;color:#3d6b12;margin-top:4px">✓ 이미 해 두었어요 — 다음으로 넘어가세요</div>' : '');
+  if (TUT.textKey !== text) { TUT.textKey = text; bub.querySelector('.ttext').innerHTML = text; }
+  // 가로로 스크롤되는 도구 막대 안의 버튼은 화면 안으로 가져온다(단계·버튼마다 한 번)
+  if (v.el && v.scroll) {
+    const sk = TUT.i + ':' + (v.el.dataset.tool || v.el.dataset.cat || v.el.id);
+    if (TUT.scrolled !== sk) {
+      TUT.scrolled = sk;
+      const p = v.el.parentElement;
+      if (p) { const er = v.el.getBoundingClientRect(), pr = p.getBoundingClientRect(); p.scrollLeft += (er.left + er.width / 2) - (pr.left + pr.width / 2); }
+    }
+  }
+  tutPlace(v);
+}
+// 말풍선을 가리킬 곳 위나 아래에 놓는다. 노치·홈 바(safe area) 안에서 잘리지 않게
+function tutPlace(v) {
+  const bub = $('tutBubble'), ring = $('tutRing'), arrow = $('tutArrow');
+  const S = safeInsets(), vw = window.innerWidth, vh = window.innerHeight;
+  const L = S.l + 10, Rx = vw - S.r - 10, T = S.t + 8, B = vh - S.b - 8;
+  const bw = Math.max(200, Math.min(360, Rx - L));
+  bub.style.width = bw + 'px';
+  bub.style.maxHeight = Math.max(140, Math.floor((B - T) * 0.55)) + 'px';
+  let rect = null;
+  if (v.el && v.el.isConnected) {
+    const r = v.el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+  } else if (v.rect) rect = v.rect;
+  if (rect) { // 화면 안으로 자른다. 다 벗어났으면 가리키지 않는다
+    const x0 = Math.max(rect.x, 0), y0 = Math.max(rect.y, 0), x1 = Math.min(rect.x + rect.w, vw), y1 = Math.min(rect.y + rect.h, vh);
+    rect = x1 - x0 > 4 && y1 - y0 > 4 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+  const bh = bub.offsetHeight;
+  let top, left, side = '';
+  if (!rect) { top = (T + B) / 2 - bh / 2; left = (L + Rx) / 2 - bw / 2; }
+  else {
+    const cx = rect.x + rect.w / 2;
+    left = clamp(cx - bw / 2, L, Math.max(L, Rx - bw));
+    const above = rect.y - T, below = B - (rect.y + rect.h), need = bh + 16;
+    if (below >= need && (below >= above || above < need)) { top = rect.y + rect.h + 14; side = 'top'; }
+    else if (above >= need) { top = rect.y - 14 - bh; side = 'bottom'; }
+    else top = below > above ? B - bh : T; // 자리가 모자라면 넓은 쪽 끝(가리킬 곳과 조금 겹칠 수 있다)
+  }
+  top = clamp(top, T, Math.max(T, B - bh));
+  bub.style.left = Math.round(left) + 'px'; bub.style.top = Math.round(top) + 'px';
+  if (rect) {
+    ring.classList.remove('hidden');
+    ring.style.left = Math.round(rect.x - 4) + 'px'; ring.style.top = Math.round(rect.y - 4) + 'px';
+    ring.style.width = Math.round(rect.w + 8) + 'px'; ring.style.height = Math.round(rect.h + 8) + 'px';
+  } else ring.classList.add('hidden');
+  if (side) {
+    arrow.classList.remove('hidden');
+    const ax = clamp(rect.x + rect.w / 2 - 8, left + 14, left + bw - 30);
+    arrow.style.left = Math.round(ax) + 'px';
+    arrow.style.top = Math.round(side === 'top' ? top - 7 : top + bh - 9) + 'px';
+  } else arrow.classList.add('hidden');
+}
+window.addEventListener('resize', () => { if (TUT.active) tutUpdate(); });
+
+/* 성능 표시(개발자 메뉴) — FPS, 프레임당 틱·그리기 시간, 사람 수, 마지막 저장 크기·시간 */
+function perfFrame(ts, tickMs, drawMs) {
+  if (!SETTINGS.perf) return;
+  PERF.frames++;
+  PERF.tickMs = PERF.tickMs * 0.9 + tickMs * 0.1;
+  PERF.drawMs = PERF.drawMs * 0.9 + drawMs * 0.1;
+  if (!PERF.since) PERF.since = ts;
+  if (ts - PERF.since < 500) return;
+  PERF.fps = PERF.frames * 1000 / (ts - PERF.since); PERF.frames = 0; PERF.since = ts;
+  let riding = 0, waiting = 0;
+  for (const e of R.elevators) { riding += ridersCount(e); waiting += waitingCount(e); }
+  $('perf').textContent = `FPS ${PERF.fps.toFixed(0)} · ${UI.effSpeed}배${UI.nightFF ? ' 🌙' : ''} · DPR ${DPR}\n` +
+    `틱 ${PERF.tickMs.toFixed(1)}ms · 그리기 ${PERF.drawMs.toFixed(1)}ms\n` +
+    `사람 ${R.personMap.size} · 움직임 ${R.active.size + riding} (대기 ${waiting})\n` +
+    `저장 ${(SAVE_INFO.bytes / 1024).toFixed(0)}KB · ${SAVE_INFO.ms.toFixed(0)}ms`;
+}
+function applyPerfVisible() { $('perf').classList.toggle('hidden', !SETTINGS.perf); PERF.since = 0; PERF.frames = 0; }
+
+/* =====================================================================
  * 게임 루프 — 게임 시간을 고정 간격으로 나눠 진행, 프레임당 상한
  * ===================================================================== */
 let lastFrameTs = 0, simAcc = 0, lastUiTs = 0;
+// 밤 빨리 감기: 설정이 켜져 있고 00:00~06:00이면 지금 속도의 MULT배(상한 MAX). 일시정지·파산·엔딩·화재 중에는 하지 않는다
+function nightFFActive() {
+  const N = CONFIG.NIGHT_FF;
+  if (!SETTINGS.nightFF || !G || UI.speed <= 0 || simBlocked() || UI.overlay === 'bankrupt') return false;
+  if (G.fires && G.fires.length) return false;
+  const m = minuteOfDay(G.time);
+  return m >= N.FROM && m < N.TO && Math.min(UI.speed * N.MULT, N.MAX) > UI.speed;
+}
+function effectiveSpeed() { return nightFFActive() ? Math.min(UI.speed * CONFIG.NIGHT_FF.MULT, CONFIG.NIGHT_FF.MAX) : UI.speed; }
+const PERF = { frames: 0, fps: 0, since: 0, tickMs: 0, drawMs: 0, lastText: 0 };
 function frame(ts) {
   if (gameHalted) return;
   try {
     if (!lastFrameTs) lastFrameTs = ts;
     let dt = (ts - lastFrameTs) / 1000; lastFrameTs = ts;
     if (dt > 0.25) dt = 0.25; if (dt < 0) dt = 0;
-    if (UI.speed > 0 && !document.hidden) {
-      simAcc += dt * UI.speed * (60 / CONFIG.REAL_SEC_PER_GAME_HOUR);
+    const t0 = performance.now();
+    UI.nightFF = nightFFActive();
+    UI.effSpeed = effectiveSpeed();
+    if (UI.effSpeed > 0 && !document.hidden) {
+      simAcc += dt * UI.effSpeed * (60 / CONFIG.REAL_SEC_PER_GAME_HOUR);
       let steps = 0;
       while (simAcc >= CONFIG.SIM_STEP_MIN && steps < CONFIG.MAX_STEPS_PER_FRAME) {
         tick(CONFIG.SIM_STEP_MIN); simAcc -= CONFIG.SIM_STEP_MIN; steps++;
+        // 06:00이 되었거나 불이 났으면 빨리 감기를 바로 멈춘다(남은 몫은 버린다)
+        if (UI.nightFF && !nightFFActive()) { UI.nightFF = false; UI.effSpeed = UI.speed; simAcc = Math.min(simAcc, CONFIG.SIM_STEP_MIN); }
       }
       if (steps >= CONFIG.MAX_STEPS_PER_FRAME) simAcc = 0; // 느린 기기: 따라잡기를 포기하고 진행
     }
+    const t1 = performance.now();
     resizeIfNeeded();
     render(ts);
-    if (ts - lastUiTs > 200) { lastUiTs = ts; updateUI(); }
+    const t2 = performance.now();
+    // 자동 저장: 실제 시간 AUTOSAVE_SEC마다(정산 직후·화면을 내릴 때·수동 저장은 따로)
+    if (t2 - SAVE_INFO.at > CONFIG.AUTOSAVE_SEC * 1000) saveGame();
+    if (ts - lastUiTs > CONFIG.UI_INTERVAL_MS) { lastUiTs = ts; updateUI(); }
+    perfFrame(ts, t1 - t0, t2 - t1);
   } catch (err) {
     gameHalted = true;
     showError('게임 루프 오류(루프를 멈췄습니다): ' + (err && err.message ? err.message : err), err && err.stack ? err.stack : '');
@@ -6098,17 +6874,23 @@ function frame(ts) {
 }
 
 function boot() {
+  loadSettings();
+  applyPerfVisible();
   resizeIfNeeded();
   buildToolbar();
-  let loaded = false;
+  let loaded = false, hadSave = false;
   try {
     const raw = localStorage.getItem(CONFIG.SAVE_KEY);
+    hadSave = !!raw;
     if (raw) { loadFromData(JSON.parse(raw)); loaded = true; }
   } catch (err) {
     showError('저장을 불러오지 못해 새 게임으로 시작합니다: ' + (err && err.message ? err.message : err), err && err.stack ? err.stack : '');
   }
   if (!loaded) newGame();
+  SAVE_INFO.at = performance.now();
   updateUI();
+  // 튜토리얼: 처음 새 게임을 시작한 사람에게 한 번. 이미 저장이 있던 사람에게는 자동으로 띄우지 않는다
+  if (!tutIsDone()) { if (hadSave) tutMarkDone(); else tutStart(); }
   requestAnimationFrame(frame);
 }
 boot();
