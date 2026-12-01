@@ -691,6 +691,27 @@ const CONFIG = {
     STRESS_A: 0.42, STRESS_Z: -1, // 스트레스 판 투명도·깊이(방 앞면 바로 안쪽)
     COVER: { BAND_A: 0.11, STOP_A: 0.045, EDGE_A: 0.85, BACK_A: 0.1, BAND_Z: 0.8, PILLAR_W: 4, PILLAR_GAP: 6 }, // 관할 보기
     SLOW_FPS: 20, SLOW_SEC: 10, // 이 FPS 아래로 이만큼 머물면 2D 안내 알림(세션당 한 번)
+    /* 사람 3D-1: 로우폴리 3D 사람(코드로 만든 모델, InstancedMesh + 셰이더 애니메이션). 키 약 17단위, 2.5등신 */
+    BODY: {
+      LOD_ZOOM: 1.0,             // cam.zoom이 이 이상이면 상세 모델(약 250삼각형), 아래면 간단 모델(약 40삼각형)
+      PANTS: ['#2f3e66', '#7a7f88', '#6b4a32', '#24262b', '#4a6fa5'], // 바지(남색·회색·갈색·검정·청바지) — 사람 id로 고른다
+      SHOE: '#3a2f2a', EYE: '#1b1b24', BAG: '#8a5530', // 고정색(신발·눈·여행 가방)
+      LEG_SWING: 30, ARM_SWING: 25, // 걷기: 다리·팔 흔들기(±도)
+      BOB: 0.45,                 // 걷기: 몸 들썩임(단위)
+      BREATH: 0.12,              // 서기: 숨쉬기 움직임(단위)
+      BREATH_SPEED: 2.4,         // 숨쉬기 빠르기(라디안/초)
+      CLIMB_LEAN: 10,            // 계단: 앞으로 숙이기(도)
+      SPRAY_ARM: 78,             // 소화: 두 팔을 앞으로 드는 각(도, 90 = 수평)
+      BAG_SWAY: 6,               // 걷기: 가방 흔들림(±도)
+      LIE_LIFT: 1.4,             // 눕기: 바닥에서 들어 올리기(몸통 두께의 절반 — 바닥을 뚫지 않게)
+      LIE_HEAD: 2.5,             // 눕기: 큰 머리를 얼굴 쪽으로 옮겨 뒤통수가 바닥에 닿게
+      LIE_SHIFT: 8.5,            // 눕기: 몸 길이 방향으로 옮겨 가운데를 발 위치에 맞춘다
+      ROOM_TURN: 30,             // 방 안 사람: 앞(+Z)에서 사람마다 ±이 각도 안쪽으로 돌린다(도)
+      WAIT_TURN: 18,             // 대기 줄: 승강로 문을 보되 이만큼 앞쪽으로 돌린다(도, 얼굴이 보이게)
+      SHADE: [0.6, 1.25, 0.35],  // 빛 계산: 밝기 하한·상한, 빛 색 반영 비율(앞을 보는 면 = 1로 맞춘다)
+      SHADOW: { R: 3.6, A: 0.32, LIE_LEN: 2.6 }, // 발밑 그림자: 반지름·진하기·누웠을 때 길이 배율
+      BUBBLE_DY: 17.8, CROSS_DY: 7.5, // 3D 모델일 때 말풍선·십자 높이(발에서 위로)
+    },
   },
 };
 const CW = CONFIG.CELL_W, FH = CONFIG.FLOOR_H, GW = CONFIG.GRID_W;
@@ -6486,6 +6507,7 @@ const SETTINGS = {
   sfx: true, music: false, volume: CONFIG.SOUND.VOLUME, nightFF: true, perf: false, saveWarnDate: '',
   view3d: false, yaw: CONFIG.V3.YAW.DEF, pitch: CONFIG.V3.PITCH.DEF, // 3D 보기와 3D 시점(도)
   buildCam: true,     // 3D에서 건설 도구를 고르면 정면에 가깝게 돌려 본다
+  body3d: true,       // 3D 보기의 사람 표현: true = 3D 모델, false = 2D 스프라이트(가벼운 대안)
   viewChosen: false,  // 플레이어가 2D/3D를 직접 고른 적이 있는가(없으면 3D로 시작)
   v3Failed: false,    // 이 브라우저에서 3D가 실패한 적이 있는가(있으면 자동으로 3D를 켜지 않는다)
 };
@@ -6493,7 +6515,7 @@ function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(CONFIG.SETTINGS_KEY) || 'null');
     if (!s || typeof s !== 'object') return;
-    for (const k of ['sfx', 'music', 'nightFF', 'perf', 'view3d', 'buildCam', 'viewChosen', 'v3Failed']) if (typeof s[k] === 'boolean') SETTINGS[k] = s[k];
+    for (const k of ['sfx', 'music', 'nightFF', 'perf', 'view3d', 'buildCam', 'body3d', 'viewChosen', 'v3Failed']) if (typeof s[k] === 'boolean') SETTINGS[k] = s[k];
     if (typeof s.volume === 'number' && isFinite(s.volume)) SETTINGS.volume = clamp(s.volume, 0, 1);
     if (typeof s.yaw === 'number' && isFinite(s.yaw)) SETTINGS.yaw = clamp(s.yaw, CONFIG.V3.YAW.MIN, CONFIG.V3.YAW.MAX);
     if (typeof s.pitch === 'number' && isFinite(s.pitch)) SETTINGS.pitch = clamp(s.pitch, CONFIG.V3.PITCH.MIN, CONFIG.V3.PITCH.MAX);
@@ -6507,11 +6529,15 @@ function openSettings() {
   const html = `<div class="setRow"><span>음량</span><input id="volRange" type="range" min="0" max="100" step="5" value="${vol}"><span id="volVal" class="val">${vol}%</span></div>` +
     `<p style="font-size:12px;color:#9aa4c0">밤 빨리 감기: ${fmtHM(N.FROM)}~${fmtHM(N.TO)}에는 지금 속도의 ${N.MULT}배로 진행합니다(최대 ${N.MAX}배, 화재 중에는 멈춤). ` +
     '소리·밤 빨리 감기 설정은 이 기기에 따로 저장되어 새 게임에도 유지됩니다. 사건·사고 설정은 게임 저장에 들어갑니다.<br>' +
-    '건설할 때 정면으로 보기: 3D에서 건설 도구를 고르면 화면을 건물 정면에 가깝게 돌려, 탭한 칸이 어긋나 보이지 않게 합니다. 도구를 놓으면 원래 각도로 돌아갑니다.</p>';
+    '건설할 때 정면으로 보기: 3D에서 건설 도구를 고르면 화면을 건물 정면에 가깝게 돌려, 탭한 칸이 어긋나 보이지 않게 합니다. 도구를 놓으면 원래 각도로 돌아갑니다.<br>' +
+    '사람 표현: 3D 보기에서 사람을 3D 모델로 그릴지, 더 가벼운 2D 스프라이트로 그릴지 고릅니다.</p>';
   const card = openModal('설정', html, [
     { label: `3D 보기: ${onOff(V3.want)}`, cls: V3.want ? 'on' : '', onClick: () => { chooseView3D(!V3.want); openSettings(); } },
     { label: `건설할 때 정면으로 보기: ${onOff(SETTINGS.buildCam)}`, cls: SETTINGS.buildCam ? 'on' : '', onClick: () => {
       SETTINGS.buildCam = !SETTINGS.buildCam; saveSettings(); openSettings();
+    } },
+    { label: `사람 표현: ${SETTINGS.body3d ? '3D 모델' : '2D 스프라이트'}`, cls: SETTINGS.body3d ? 'on' : '', onClick: () => {
+      SETTINGS.body3d = !SETTINGS.body3d; saveSettings(); openSettings(); // 다음 프레임부터 바로 반영(v3UpdatePeople)
     } },
     { label: `효과음: ${onOff(SETTINGS.sfx)}`, cls: SETTINGS.sfx ? 'on' : '', onClick: () => {
       SETTINGS.sfx = !SETTINGS.sfx; saveSettings(); applyAudioSettings(); if (SETTINGS.sfx) { audioUnlock(); setTimeout(() => sfx('click'), 60); }
@@ -6995,7 +7021,8 @@ function perfFrame(ts, tickMs, drawMs) {
     `사람 ${R.personMap.size} · 움직임 ${R.active.size + riding} (대기 ${waiting})\n` +
     `저장 ${(SAVE_INFO.bytes / 1024).toFixed(0)}KB · ${SAVE_INFO.ms.toFixed(0)}ms` +
     (V3.on ? `\n3D 호출 ${V3.stats.calls} · 삼각형 ${V3.stats.tris.toLocaleString('ko-KR')} · 층 재생성 ${v3RebuiltLastSec()}/초` +
-      `\n3D 스프라이트 ${V3.stats.sprites}/${CONFIG.V3.MAX_SPRITES} · 파티클 ${V3.stats.parts}/${CONFIG.V3.MAX_PARTICLES}` : '');
+      `\n3D 스프라이트 ${V3.stats.sprites}/${CONFIG.V3.MAX_SPRITES} · 파티클 ${V3.stats.parts}/${CONFIG.V3.MAX_PARTICLES}` +
+      (SETTINGS.body3d ? `\n3D 사람 ${V3.stats.bodies || 0}/${CONFIG.V3.MAX_SPRITES} · ${V3.stats.bodyDetail ? '상세' : '간단'} 모델 · 사람 삼각형 ${(V3.stats.bodyTris || 0).toLocaleString('ko-KR')}` : '\n3D 사람: 2D 스프라이트') : '');
 }
 function applyPerfVisible() { $('perf').classList.toggle('hidden', !SETTINGS.perf); PERF.since = 0; PERF.frames = 0; }
 
@@ -7023,9 +7050,11 @@ const V3 = {
   ov: null,       // 플레이 표시(미리보기·선택·격자·스트레스·관할) — v3InitOverlays에서 한 번만 만든다
   slow: { win: 0, n: 0, lowSince: 0, warned: false }, // 느린 FPS 안내
   vis: { f0: 1, f1: 1, any: false }, visB: { f0: 1, f1: 1, any: false }, dist: 1000, skyKey: '',
-  w: 0, h: 0, dpr: 0, stats: { calls: 0, tris: 0, sprites: 0, parts: 0 }, cars: null, carCap: 0,
+  w: 0, h: 0, dpr: 0, stats: { calls: 0, tris: 0, sprites: 0, parts: 0, bodies: 0, bodyDetail: true, bodyTris: 0 }, cars: null, carCap: 0,
   // 3D-2(사람·효과) — 모두 v3InitScene에서 한 번만 만들고 다시 쓴다
   spr: null,      // 사람 스프라이트 { mesh, shadow, bub, attrs, battrs, n, nb }
+  body: null,     // 사람 3D 모델 { detail, simple, shadow, a, n, cap, u } — v3InitBodies에서 한 번만
+  bodyOn: false,  // 이번 프레임에 사람을 3D 모델로 그리는가(SETTINGS.body3d)
   pk: null,       // 주차된 차 { mesh, cap, at }
   fx: null,       // 파티클 { add, norm, n, cap, scale }
   fireLight: null,
@@ -7270,6 +7299,7 @@ function v3InitScene() {
   v3BuildEnv();
   // 3D-2: 사람 스프라이트·주차된 차·효과(처음 한 번만)
   v3InitSprites();
+  v3InitBodies(); // 사람 3D-1: 3D 사람 모델(스프라이트와 함께 만들어 두고 설정에 따라 한쪽만 그린다)
   v3InitParked();
   v3InitFx();
   // 3D-3: 플레이 표시
@@ -8244,8 +8274,8 @@ function v3Bub(x, y, z, frame) {
 // 머리 위 스트레스 말풍선(2D drawStressBubble과 같은 기준). 확대 조건은 부르는 쪽에서 본다
 function v3StressBub(p, x, y, z) {
   const s = curStress(p); if (s < SC.SHOW_DOTS) return;
-  const C = CONFIG.V3;
-  v3Bub(x + C.BUBBLE_DX, y + C.BUBBLE_DY, z + 0.6, s >= SC.SHOW_BANG ? SPR.BANG : SPR.DOTS);
+  const C = CONFIG.V3, dy = V3.bodyOn ? C.BODY.BUBBLE_DY : C.BUBBLE_DY; // 3D 모델은 머리가 조금 더 높다
+  v3Bub(x + C.BUBBLE_DX, y + dy, z + 0.6, s >= SC.SHOW_BANG ? SPR.BANG : SPR.DOTS);
 }
 // 스프라이트 밝기: 지하·불 켜진 곳 1, 밤에 불 꺼진 방과 거리는 어둠(computeEnv)만큼 어둡게
 function v3PlaceBright(f, cx, dark) { // cx: 칸 단위 x
@@ -8265,44 +8295,51 @@ const V3P = { br: 1, bub: false, z: 0 };
 function v3OccCb(p, px, py, pose) {
   const C = CONFIG.V3, Y = -py, z = V3P.z + v3Jit(p);
   if (pose === POSE_STAND) {
-    if (!v3Spr(px, Y, z, SPR.STAND, hash3(p.id | 0, 1, 2) < 0.5, p, 0, V3P.br)) return;
+    // 앞(+Z)에서 사람마다 ±ROOM_TURN 안쪽으로(스프라이트 좌우 뒤집기도 같은 난수: yaw < 0 ⇔ 예전 hash < 0.5)
+    const yaw = (hash3(p.id | 0, 1, 2) - 0.5) * 2 * C.BODY.ROOM_TURN * V3_DEG;
+    if (!v3Person(px, Y, z, V3_POSE.STAND, yaw, 0, p, V3P.br, false)) return;
     if (V3P.bub) v3StressBub(p, px, Y, z);
     return;
   }
-  if (!v3Spr(px, Y, z, SPR.LIE, false, p, 0, V3P.br)) return;
-  if (pose === POSE_COLLAPSED) v3Bub(px - 2, Y + C.CROSS_DY, z + 0.6, SPR.CROSS);
+  // 눕기(쓰러짐·치료): 머리가 왼쪽(-X — 2D와 같다)
+  if (!v3Person(px, Y, z, V3_POSE.LIE, Math.PI / 2, 0, p, V3P.br, false, 0, false)) return;
+  if (pose === POSE_COLLAPSED) v3Bub(px - 2, Y + (V3.bodyOn ? C.BODY.CROSS_DY : C.CROSS_DY), z + 0.6, SPR.CROSS);
 }
 const V3Q = { x: 0, y: 0, f: 0, br: 1, dark: 0, bub: false, n: 0 };
 function v3WaitCb(p, px, yb, side) {
-  const Y = -yb, z = -CONFIG.V3.ROOM_DEPTH * CONFIG.V3.WALK_Z + v3Jit(p);
-  if (!v3Spr(px, Y, z, p.role === 'guest' ? SPR.CASE : SPR.STAND, side > 0, p, 0, v3PlaceBright(V3Q.f, px / CW, V3Q.dark))) return;
+  const C = CONFIG.V3, Y = -yb, z = -C.ROOM_DEPTH * C.WALK_Z + v3Jit(p);
+  // 승강로 문을 본다: 왼쪽 줄(side -1)은 +X, 오른쪽 줄(side 1)은 -X — 얼굴이 보이게 앞쪽으로 조금 돌린다
+  const yaw = -side * (Math.PI / 2 - C.BODY.WAIT_TURN * V3_DEG);
+  if (!v3Person(px, Y, z, V3_POSE.STAND, yaw, 0, p, v3PlaceBright(V3Q.f, px / CW, V3Q.dark), p.role === 'guest', 0, side > 0)) return;
   if (V3Q.bub) v3StressBub(p, px, Y, z);
   V3Q.x = px; V3Q.y = Y; V3Q.n++;
 }
 // 매 프레임: 보이는 층(여유 포함)의 사람을 인스턴스로 넣는다. 순서 = 우선순위(상한을 넘으면 뒤쪽이 빠진다)
 //  걷기·계단 → 엘리베이터 탑승자 → 대기 줄 → 일하는 직원 → 방 안 사람(많이 축소하면 뺀다)
 function v3UpdatePeople(env) {
-  const S = V3.spr, C = CONFIG.V3, D = C.ROOM_DEPTH;
-  S.n = 0; S.nb = 0; V3.sprays.length = 0;
+  const S = V3.spr, B = V3.body, C = CONFIG.V3, D = C.ROOM_DEPTH;
+  V3.bodyOn = !!(SETTINGS.body3d && B); // 설정을 바꾸면 이 프레임부터 바로 반영(메시는 새로 만들지 않는다)
+  S.n = 0; S.nb = 0; if (B) B.n = 0; V3.sprays.length = 0;
   if (V3.vis.any && G) {
     const M = C.CULL_MARGIN, f0 = V3.vis.f0 - M, f1 = V3.vis.f1 + M;
     const lod = cam.zoom < CONFIG.LOD_ZOOM, bub = !lod && cam.zoom >= SC.BUBBLE_MIN_ZOOM;
-    const dark = env.dark, zW = -D * C.WALK_Z, LW = GW * CW;
-    // 1) 걷기·계단(계단은 climberPos를 따라 비스듬히)
+    const dark = env.dark, zW = -D * C.WALK_Z, LW = GW * CW, H = Math.PI / 2;
+    // 1) 걷기·계단(계단은 climberPos를 따라 비스듬히) — p.dirX 쪽을 본다
     const w = WALK_SPOT;
     for (const p of R.active) {
-      if (S.n >= S.cap) break;
+      if (v3Full()) break;
       if (!walkerSpot(p, w)) continue;
       if (w.climb ? (w.f + 1 < f0 || w.f > f1) : (w.f < f0 || w.f > f1)) continue;
       let Y = -w.y;
       if (!w.climb && w.f === 1 && (w.x < 0 || w.x > LW)) Y = v3StreetY(w.x);
       const z = zW + v3Jit(p);
-      v3Spr(w.x, Y, z, v3WalkFrame(p, p.role === 'guest' ? SPR.CASE_WALK : SPR.WALK), p.dirX < 0, p, 0, v3PlaceBright(w.f, w.x / CW, dark));
+      v3Person(w.x, Y, z, w.climb ? V3_POSE.CLIMB : V3_POSE.WALK, p.dirX < 0 ? -H : H, p.walkPhase || 0, p,
+        v3PlaceBright(w.f, w.x / CW, dark), p.role === 'guest');
       if (bub) v3StressBub(p, w.x, Y, z);
     }
-    // 2) 엘리베이터 탑승자: 칸 앞쪽에 최대 RIDERS_SHOW명, 넘으면 칸 위에 '+n'(가까이 확대했을 때만)
+    // 2) 엘리베이터 탑승자: 칸 앞쪽에 최대 RIDERS_SHOW명, 넘으면 칸 위에 '+n'(가까이 확대했을 때만) — 앞(+Z)을 본다
     for (const e of R.elevators) {
-      if (S.n >= S.cap) break;
+      if (v3Full()) break;
       const pos = e.cars.map(c => carPosition(e, c)), cw = e.w * CW - 8, ch = FH - 7;
       for (let ci = 0; ci < pos.length; ci++) {
         const c = e.cars[ci], ps = pos[ci], nr = c.riders.length;
@@ -8313,7 +8350,8 @@ function v3UpdatePeople(env) {
         for (let i = 0; i < show; i++) {
           const p = R.personMap.get(c.riders[i]);
           const px = cx - cw / 2 + (i + 0.5) * cw / show;
-          if (!v3Spr(px, yb, z + (i % 2) * 0.8, p && p.role === 'guest' ? SPR.CASE : SPR.STAND, p ? hash3(p.id | 0, 3, 9) < 0.5 : i % 2 === 1, p, i, 1)) break;
+          if (!v3Person(px, yb, z + (i % 2) * 0.8, V3_POSE.STAND, 0, 0, p, 1, !!(p && p.role === 'guest'), i,
+            p ? hash3(p.id | 0, 3, 9) < 0.5 : i % 2 === 1)) break;
         }
         if (nr > show && bub) V3.labels.push({ x: cx, y: yb + ch + 5, z, text: '+' + (nr - show) });
       }
@@ -8321,7 +8359,7 @@ function v3UpdatePeople(env) {
     // 3) 대기 줄: 2D처럼 옆으로 늘어서되 QUEUE_SHOW명까지, 나머지는 줄 끝 위에 '+n'
     V3Q.dark = dark; V3Q.bub = bub;
     for (const e of R.elevators) {
-      if (S.n >= S.cap) break;
+      if (v3Full()) break;
       for (const k in e.waiting) {
         const f = Number(k);
         if (f < f0 || f > f1 || !e.waiting[k].length) continue;
@@ -8330,18 +8368,18 @@ function v3UpdatePeople(env) {
         if (total > C.QUEUE_SHOW && V3Q.n && !lod) V3.labels.push({ x: V3Q.x, y: V3Q.y + 22, z: zW, text: '+' + (total - C.QUEUE_SHOW) });
       }
     }
-    // 4) 일하는 관리 직원(불 끄는 경비원은 소화 분사 위치를 남긴다)
+    // 4) 일하는 관리 직원(불 끄는 경비원은 소화 분사 위치를 남긴다) — p.dirX 쪽을 본다, 불 끄는 중이면 두 팔을 앞으로
     eachWorker((p, job, px, py) => {
-      if (S.n >= S.cap || p.floor < f0 || p.floor > f1) return;
-      const Y = -py, z = zW + v3Jit(p);
-      v3Spr(px, Y, z, SPR.STAND, false, p, 0, v3PlaceBright(p.floor, px / CW, dark));
-      if (job.kind === 'fire') V3.sprays.push(px, Y, z);
+      if (v3Full() || p.floor < f0 || p.floor > f1) return;
+      const Y = -py, z = zW + v3Jit(p), fire = job.kind === 'fire';
+      v3Person(px, Y, z, fire ? V3_POSE.SPRAY : V3_POSE.STAND, p.dirX < 0 ? -H : H, 0, p, v3PlaceBright(p.floor, px / CW, dark), false, 0, false);
+      if (fire) V3.sprays.push(px, Y, z);
     });
     // 5) 방 안 사람(많이 축소했을 때는 빼고 움직이는 사람만)
     if (!lod) {
       V3P.bub = bub; V3P.z = -D * C.ROOM_Z;
       for (const [id, set] of R.occ) {
-        if (S.n >= S.cap) break;
+        if (v3Full()) break;
         if (!set.size) continue;
         const fac = R.facMap.get(id); if (!fac || topOf(fac) < f0 || fac.floor > f1) continue;
         V3P.br = fac.floor <= 0 || dark < 0.01 || v3Lit(fac) ? 1 : 1 - C.NIGHT_DIM * dark;
@@ -8354,6 +8392,337 @@ function v3UpdatePeople(env) {
   if (S.n) for (const [name] of V3_SPR_ATTRS) v3MarkRange(S.a[name], S.n);
   if (S.nb) { v3MarkRange(S.b.iPos, S.nb); v3MarkRange(S.b.iData, S.nb); } // 말풍선은 색 바꾸기를 쓰지 않는다
   V3.stats.sprites = S.n + S.nb;
+  v3BodyEnd(); // 3D 사람: 상세/간단 중 한쪽만 count를 주고, 쓰지 않으면 둘 다 0
+}
+
+/* =====================================================================
+ * 사람 3D-1: 로우폴리 3D 사람 — 모델 파일 없이 코드로 만든 geometry 하나 + InstancedMesh(상세·간단) + ShaderMaterial.
+ *  로컬 좌표: 발 가운데 = 원점, 위 = +Y, 얼굴 = +Z(사람의 왼쪽 = +X, 오른쪽 = -X). 키 약 17단위, 2.5등신.
+ *  정점 속성: aPart(움직임 묶음 V3_PART) · aMat(색 종류 V3_MAT) · aPivot(그 부위가 도는 축: 팔 = 어깨, 다리 = 엉덩이).
+ *  인스턴스 속성(상세·간단·그림자가 같은 버퍼를 함께 쓴다 — V3_BODY_ATTRS):
+ *   iPos(발 위치) · iMisc(x 방향 yaw, y 밝기) · iAnim(x 자세 V3_POSE, y 걸음 위상, z 가방 0/1, w 사람별 난수) ·
+ *   iCloth·iSkin·iHair·iPants(sRGB 0~1, 스프라이트와 같은 색 규칙)
+ *  메시는 v3InitBodies에서 한 번만 만든다. 설정(SETTINGS.body3d)을 바꿔도 count만 바뀐다
+ * ===================================================================== */
+const V3_PART = { BODY: 0, HEAD: 1, ARM_L: 2, ARM_R: 3, LEG_L: 4, LEG_R: 5, BAG: 6 };   // 셰이더의 part 번호와 같다
+const V3_MAT = { CLOTH: 0, SKIN: 1, HAIR: 2, PANTS: 3, SHOE: 4, EYE: 5, BAG: 6 };       // 셰이더의 색 고르기와 같다
+const V3_POSE = { STAND: 0, WALK: 1, CLIMB: 2, LIE: 3, SPRAY: 4 };                     // 셰이더의 pose 번호와 같다
+const V3_DEG = Math.PI / 180;
+const V3_BODY_ATTRS = [['iPos', 3], ['iMisc', 2], ['iAnim', 4], ['iCloth', 3], ['iSkin', 3], ['iHair', 3], ['iPants', 3]];
+
+// 삼각형 모으기(면마다 평평한 법선 — 로우폴리 느낌)
+function v3BodyBuilder() {
+  const B = { pos: [], nor: [], part: [], mat: [], piv: [] };
+  const tri = (a, b, c, pt, mt, pv) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (const v of [a, b, c]) {
+      B.pos.push(v[0], v[1], v[2]); B.nor.push(nx, ny, nz); B.part.push(pt); B.mat.push(mt); B.piv.push(pv[0], pv[1], pv[2]);
+    }
+  };
+  const quad = (a, b, c, d, pt, mt, pv) => { tri(a, b, c, pt, mt, pv); tri(a, c, d, pt, mt, pv); };
+  // 상자(아래 반폭 wb, 위 반폭 wt — 위가 넓을 수 있다, 반깊이 d). faces: 그릴 면
+  //  f 앞(+Z) · b 뒤(-Z) · r +X · l -X · t 위 · d 아래. fm: 면별 재질 바꾸기 { t: V3_MAT.HAIR, … }. 모두 바깥에서 보아 반시계
+  B.box = (o) => {
+    const { x, y0, y1, z, wb, wt, d, pt, mt, pv } = o, faces = o.faces || 'fblrtd', fm = o.fm || {};
+    const b0 = [x - wb, y0, z - d], b1 = [x + wb, y0, z - d], b2 = [x + wb, y0, z + d], b3 = [x - wb, y0, z + d];
+    const t0 = [x - wt, y1, z - d], t1 = [x + wt, y1, z - d], t2 = [x + wt, y1, z + d], t3 = [x - wt, y1, z + d];
+    const m = k => (fm[k] != null ? fm[k] : mt);
+    if (faces.includes('f')) quad(b3, b2, t2, t3, pt, m('f'), pv);
+    if (faces.includes('b')) quad(b1, b0, t0, t1, pt, m('b'), pv);
+    if (faces.includes('r')) quad(b2, b1, t1, t2, pt, m('r'), pv);
+    if (faces.includes('l')) quad(b0, b3, t3, t0, pt, m('l'), pv);
+    if (faces.includes('t')) quad(t3, t2, t1, t0, pt, m('t'), pv);
+    if (faces.includes('d')) quad(b0, b1, b2, b3, pt, m('d'), pv);
+  };
+  // 분할이 적은 구(three SphereGeometry와 같은 배치·감는 방향). 경도 시작을 반 칸 돌려 얼굴(+Z)이 평평한 면이 되게 한다.
+  // keep(x, y, z): 삼각형 무게중심(중심에서, 반지름으로 나눈 값)으로 남길지 고른다(머리카락)
+  B.sphere = (cx, cy, cz, r, ws, hs, pt, mt, pv, keep) => {
+    const g = [];
+    for (let iy = 0; iy <= hs; iy++) {
+      const row = [], th = iy / hs * Math.PI;
+      for (let ix = 0; ix <= ws; ix++) {
+        const ph = Math.PI / ws + ix / ws * Math.PI * 2;
+        row.push([cx - r * Math.cos(ph) * Math.sin(th), cy + r * Math.cos(th), cz + r * Math.sin(ph) * Math.sin(th)]);
+      }
+      g.push(row);
+    }
+    const ok = (a, b, c) => !keep || keep(((a[0] + b[0] + c[0]) / 3 - cx) / r, ((a[1] + b[1] + c[1]) / 3 - cy) / r, ((a[2] + b[2] + c[2]) / 3 - cz) / r);
+    for (let iy = 0; iy < hs; iy++) for (let ix = 0; ix < ws; ix++) {
+      const a = g[iy][ix + 1], b = g[iy][ix], c = g[iy + 1][ix], d = g[iy + 1][ix + 1];
+      if (iy !== 0 && ok(a, b, d)) tri(a, b, d, pt, mt, pv);
+      if (iy !== hs - 1 && ok(b, c, d)) tri(b, c, d, pt, mt, pv);
+    }
+  };
+  return B;
+}
+// 축(aPivot) — 상세·간단 모델이 같은 값을 쓴다
+const V3_BODY_PIV = {
+  O: [0, 0, 0], NECK: [0, 10.2, 0],
+  HIP_L: [1.0, 4.8, 0], HIP_R: [-1.0, 4.8, 0],
+  SH_L: [2.75, 9.6, 0], SH_R: [-2.75, 9.6, 0],
+};
+// 상세 모델(약 250삼각형): 다리·신발·엉덩이·몸통·팔·손·머리(구)·머리카락·눈·여행 가방(오른손 = -X)
+function v3BodyDetail(bb) {
+  const P = V3_PART, M = V3_MAT, V = V3_BODY_PIV;
+  for (const [sx, pt, pv] of [[1, P.LEG_L, V.HIP_L], [-1, P.LEG_R, V.HIP_R]]) {
+    bb.box({ x: sx * 1.0, y0: 0.9, y1: 5.0, z: 0, wb: 0.8, wt: 0.85, d: 0.85, pt, mt: M.PANTS, pv, faces: 'fblr' });  // 다리(위는 엉덩이, 아래는 신발에 가린다)
+    bb.box({ x: sx * 1.0, y0: 0, y1: 1.1, z: 0.3, wb: 0.9, wt: 0.9, d: 1.15, pt, mt: M.SHOE, pv });                   // 신발(앞으로 조금 나온다)
+  }
+  bb.box({ x: 0, y0: 4.4, y1: 5.8, z: 0, wb: 1.95, wt: 1.95, d: 1.15, pt: P.BODY, mt: M.PANTS, pv: V.O, faces: 'fblrd' }); // 엉덩이(바지)
+  bb.box({ x: 0, y0: 5.6, y1: 10.3, z: 0, wb: 1.85, wt: 2.25, d: 1.3, pt: P.BODY, mt: M.CLOTH, pv: V.O, faces: 'fblrt' }); // 몸통(위가 넓다)
+  for (const [sx, pt, pv] of [[1, P.ARM_L, V.SH_L], [-1, P.ARM_R, V.SH_R]]) {
+    bb.box({ x: sx * 2.85, y0: 6.4, y1: 10.0, z: 0, wb: 0.6, wt: 0.65, d: 0.7, pt, mt: M.CLOTH, pv, faces: 'fblrt' }); // 팔(소매)
+    bb.box({ x: sx * 2.85, y0: 5.3, y1: 6.5, z: 0, wb: 0.62, wt: 0.62, d: 0.65, pt, mt: M.SKIN, pv, faces: 'fblrd' }); // 손
+  }
+  bb.sphere(0, 13.4, 0, 3.3, 8, 5, P.HEAD, M.SKIN, V.NECK); // 머리(64)
+  // 머리카락: 조금 큰 구에서 위(이마 위까지)·옆·뒤(목덜미까지)만 남긴다
+  bb.sphere(0, 13.55, -0.2, 3.55, 8, 5, P.HEAD, M.HAIR, V.NECK,
+    (x, y, z) => y > 0.35 || (y > -0.35 && z < 0.2) || (y > -0.8 && z < -0.3));
+  for (const sx of [1, -1]) bb.box({ x: sx * 1.0, y0: 12.45, y1: 13.55, z: 2.95, wb: 0.3, wt: 0.3, d: 0.22, pt: P.HEAD, mt: M.EYE, pv: V.NECK, faces: 'flrtd' }); // 눈
+  bb.box({ x: -2.85, y0: 0.6, y1: 4.7, z: 0, wb: 0.55, wt: 0.55, d: 1.7, pt: P.BAG, mt: M.BAG, pv: V.SH_R });              // 여행 가방
+  bb.box({ x: -2.85, y0: 4.7, y1: 5.4, z: 0, wb: 0.2, wt: 0.2, d: 0.5, pt: P.BAG, mt: M.BAG, pv: V.SH_R, faces: 'fblr' }); // 손잡이
+}
+// 간단 모델(약 40삼각형): 다리 묶음·몸통·머리(상자, 위·뒤는 머리카락)·눈·가방 — 같은 aPart·aMat 약속
+function v3BodySimple(bb) {
+  const P = V3_PART, M = V3_MAT, V = V3_BODY_PIV;
+  bb.box({ x: 0, y0: 0, y1: 5.0, z: 0, wb: 1.75, wt: 1.8, d: 0.95, pt: P.BODY, mt: M.PANTS, pv: V.O, faces: 'fblrd' });
+  bb.box({ x: 0, y0: 4.9, y1: 10.3, z: 0, wb: 1.95, wt: 2.35, d: 1.3, pt: P.BODY, mt: M.CLOTH, pv: V.O, faces: 'fblrt' });
+  bb.box({ x: 0, y0: 10.2, y1: 16.9, z: -0.1, wb: 3.1, wt: 3.1, d: 3.0, pt: P.HEAD, mt: M.SKIN, pv: V.NECK, faces: 'fblrt', fm: { t: M.HAIR, b: M.HAIR } });
+  for (const sx of [1, -1]) bb.box({ x: sx * 1.0, y0: 12.4, y1: 13.6, z: 3.0, wb: 0.32, wt: 0.32, d: 0.1, pt: P.HEAD, mt: M.EYE, pv: V.NECK, faces: 'f' });
+  bb.box({ x: -2.85, y0: 0.6, y1: 5.4, z: 0, wb: 0.55, wt: 0.55, d: 1.6, pt: P.BAG, mt: M.BAG, pv: V.SH_R, faces: 'fblrt' });
+}
+
+/* 3D 사람 셰이더 — 움직임은 모두 정점 셰이더에서(시간 uniform). 빛: 장면의 반구광·해(달)와 같은 값으로 램버트 계산 후
+ *  '앞을 보는 면 = 1'로 맞춰(uLightInv) 스프라이트와 같은 밝기 규칙(iMisc.y)을 곱한다. 안개는 장면과 같은 three 안개 조각 */
+const V3_BODY_VS = `
+attribute float aPart;
+attribute float aMat;
+attribute vec3 aPivot;
+attribute vec3 iPos;
+attribute vec2 iMisc;
+attribute vec4 iAnim;
+attribute vec3 iCloth;
+attribute vec3 iSkin;
+attribute vec3 iHair;
+attribute vec3 iPants;
+uniform float uTime;
+uniform vec4 uSwing;
+uniform vec4 uPoseA;
+uniform vec4 uPoseB;
+uniform vec3 uHemiSky;
+uniform vec3 uHemiGround;
+uniform vec3 uSunDir;
+uniform vec3 uSunCol;
+uniform float uLightInv;
+uniform vec3 uShade;
+uniform vec3 uShoe;
+uniform vec3 uEye;
+uniform vec3 uBag;
+varying vec3 vColor;
+#include <fog_pars_vertex>
+vec3 bRotX(vec3 v, float a) { float c = cos(a); float s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
+vec3 bRotY(vec3 v, float a) { float c = cos(a); float s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
+void main() {
+  // 자세: 0 서기 · 1 걷기 · 2 계단 · 3 눕기 · 4 소화
+  float pose = floor(iAnim.x + 0.5);
+  float walk = (pose > 0.5 && pose < 2.5) ? 1.0 : 0.0;
+  float climb = (pose > 1.5 && pose < 2.5) ? 1.0 : 0.0;
+  float lie = (pose > 2.5 && pose < 3.5) ? 1.0 : 0.0;
+  float spray = pose > 3.5 ? 1.0 : 0.0;
+  float stand = 1.0 - walk - lie;
+  float bag = iAnim.z * (1.0 - lie);
+  float sw = sin(iAnim.y);
+  // 부위: 0 몸 · 1 머리 · 2 왼팔 · 3 오른팔 · 4 왼다리 · 5 오른다리 · 6 가방
+  float part = floor(aPart + 0.5);
+  vec3 p = position;
+  vec3 n = normal;
+  // 팔다리: 축(aPivot)을 중심으로 X축 회전(음수 = 앞으로). 걸을 때 다리와 같은 쪽 팔은 반대로
+  float ang = 0.0;
+  if (part > 3.5 && part < 4.5) ang = walk * uSwing.x * sw;
+  else if (part > 4.5 && part < 5.5) ang = -walk * uSwing.x * sw;
+  else if (part > 1.5 && part < 2.5) ang = -walk * uSwing.y * sw - spray * uPoseA.w;
+  else if (part > 2.5 && part < 3.5) ang = walk * uSwing.y * sw * (1.0 - bag) - spray * uPoseA.w;
+  else if (part > 5.5) ang = walk * uPoseB.y * sw;
+  p = aPivot + bRotX(p - aPivot, ang);
+  n = bRotX(n, ang);
+  if (part > 5.5) p = aPivot + (p - aPivot) * bag; // 가방이 없으면 크기 0
+  // 서기: 아주 작은 숨쉬기(사람마다 위상이 다르다) — 몸통 위쪽·머리·팔·가방이 살짝 오르내린다
+  float br = stand * uSwing.w * sin(uTime * uPoseB.z + iAnim.w * 6.2832);
+  if (part < 0.5) p.y += br * clamp((p.y - 5.0) / 5.3, 0.0, 1.0);
+  else if (part < 3.5 || part > 5.5) p.y += br;
+  // 걷기: 몸이 위아래로 들썩인다(한 걸음에 한 번)
+  p.y += walk * uSwing.z * abs(cos(iAnim.y));
+  // 계단: 발을 축으로 앞으로 조금 숙인다
+  float lean = climb * uPoseA.x;
+  p = bRotX(p, lean);
+  n = bRotX(n, lean);
+  // 눕기: 큰 머리를 얼굴 쪽으로 옮긴 뒤 뒤로 눕히고(머리 = -Z), 몸통 두께만큼 올려 바닥에 붙인다. 몸 길이 가운데를 발 위치에
+  if (lie > 0.5) {
+    if (part > 0.5 && part < 1.5) p.z += uPoseA.z;
+    p = bRotX(p, -1.5707963);
+    n = bRotX(n, -1.5707963);
+    p.y += uPoseA.y;
+    p.z += uPoseB.x;
+  }
+  // 방향: yaw만큼 Y축으로(0 = 앞 +Z, +90° = +X)
+  p = bRotY(p, iMisc.x);
+  n = normalize(bRotY(n, iMisc.x));
+  vec4 mvPosition = viewMatrix * vec4(iPos + p, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  // 색: 0 옷 · 1 피부 · 2 머리카락 · 3 바지 · 4 신발 · 5 눈 · 6 가방
+  float m = floor(aMat + 0.5);
+  vec3 base = m < 0.5 ? iCloth : (m < 1.5 ? iSkin : (m < 2.5 ? iHair : (m < 3.5 ? iPants : (m < 4.5 ? uShoe : (m < 5.5 ? uEye : uBag)))));
+  vec3 L = mix(uHemiGround, uHemiSky, 0.5 * n.y + 0.5) + uSunCol * max(dot(n, uSunDir), 0.0);
+  float lum = dot(L, vec3(0.2126, 0.7152, 0.0722));
+  vec3 sh = clamp(mix(vec3(lum), L, uShade.z) * uLightInv, vec3(uShade.x), vec3(uShade.y));
+  vColor = pow(pow(base, vec3(2.2)) * sh, vec3(1.0 / 2.2)) * iMisc.y;
+  #include <fog_vertex>
+}`;
+const V3_BODY_FS = `
+varying vec3 vColor;
+#include <fog_pars_fragment>
+void main() {
+  gl_FragColor = vec4(min(vColor, vec3(1.0)), 1.0);
+  #include <fog_fragment>
+}`;
+// 발밑 그림자: 바닥에 눕힌 원(반투명, 가장자리가 부드럽다). 누우면 몸 길이 방향으로 늘린다
+const V3_BSH_VS = `
+attribute vec3 iPos;
+attribute vec2 iMisc;
+attribute vec4 iAnim;
+uniform vec4 uShadow;
+varying vec2 vR;
+varying float vA;
+#include <fog_pars_vertex>
+void main() {
+  float pose = floor(iAnim.x + 0.5);
+  float lie = (pose > 2.5 && pose < 3.5) ? 1.0 : 0.0;
+  vR = position.xz;
+  vA = uShadow.y;
+  vec3 p = vec3(position.x * uShadow.x, 0.0, position.z * uShadow.x * mix(1.0, uShadow.z, lie));
+  float c = cos(iMisc.x); float s = sin(iMisc.x);
+  p = vec3(p.x * c + p.z * s, 0.0, -p.x * s + p.z * c);
+  vec4 mvPosition = viewMatrix * vec4(iPos + p + vec3(0.0, 0.15, 0.0), 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+const V3_BSH_FS = `
+varying vec2 vR;
+varying float vA;
+#include <fog_pars_fragment>
+void main() {
+  float a = vA * (1.0 - smoothstep(0.3, 1.0, length(vR)));
+  #ifdef USE_FOG
+  a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+}`;
+function v3InitBodies() {
+  const T = V3.T, C = CONFIG.V3, BD = C.BODY, cap = Math.max(1, C.MAX_SPRITES | 0);
+  const rgb = hex => { const c = hexRgb(hex); return new T.Vector3(c[0] / 255, c[1] / 255, c[2] / 255); }; // sRGB 그대로(스프라이트 색과 같게)
+  // 인스턴스 속성: 한 번만 만들어 세 geometry가 함께 쓴다(GPU 버퍼도 하나)
+  const a = {};
+  for (const [name, size] of V3_BODY_ATTRS) {
+    const at = new T.InstancedBufferAttribute(new Float32Array(cap * size), size);
+    at.setUsage(T.DynamicDrawUsage); a[name] = at;
+  }
+  const mkGeo = build => {
+    const bb = v3BodyBuilder(); build(bb);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(bb.pos, 3));
+    g.setAttribute('normal', new T.Float32BufferAttribute(bb.nor, 3));
+    g.setAttribute('aPart', new T.Float32BufferAttribute(bb.part, 1));
+    g.setAttribute('aMat', new T.Float32BufferAttribute(bb.mat, 1));
+    g.setAttribute('aPivot', new T.Float32BufferAttribute(bb.piv, 3));
+    for (const [name] of V3_BODY_ATTRS) g.setAttribute(name, a[name]);
+    return { g, tris: bb.pos.length / 9 };
+  };
+  const Dg = mkGeo(v3BodyDetail), Sg = mkGeo(v3BodySimple);
+  const u = T.UniformsUtils.merge([T.UniformsLib.fog]); // fogColor·fogNear·fogFar·fogDensity(three가 장면 안개로 채운다)
+  Object.assign(u, {
+    uTime: { value: 0 },
+    uSwing: { value: new T.Vector4(BD.LEG_SWING * V3_DEG, BD.ARM_SWING * V3_DEG, BD.BOB, BD.BREATH) },
+    uPoseA: { value: new T.Vector4(BD.CLIMB_LEAN * V3_DEG, BD.LIE_LIFT, BD.LIE_HEAD, BD.SPRAY_ARM * V3_DEG) },
+    uPoseB: { value: new T.Vector4(BD.LIE_SHIFT, BD.BAG_SWAY * V3_DEG, BD.BREATH_SPEED, 0) },
+    uHemiSky: { value: new T.Color(1, 1, 1) }, uHemiGround: { value: new T.Color(0.5, 0.5, 0.5) },
+    uSunDir: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color(1, 1, 1) },
+    uLightInv: { value: 1 }, uShade: { value: new T.Vector3(BD.SHADE[0], BD.SHADE[1], BD.SHADE[2]) },
+    uShoe: { value: rgb(BD.SHOE) }, uEye: { value: rgb(BD.EYE) }, uBag: { value: rgb(BD.BAG) },
+  });
+  const mat = new T.ShaderMaterial({ uniforms: u, vertexShader: V3_BODY_VS, fragmentShader: V3_BODY_FS, fog: true }); // 불투명·depthWrite 켬
+  const su = T.UniformsUtils.merge([T.UniformsLib.fog]);
+  su.uShadow = { value: new T.Vector4(BD.SHADOW.R, BD.SHADOW.A, BD.SHADOW.LIE_LEN, 0) };
+  const smat = new T.ShaderMaterial({ uniforms: su, vertexShader: V3_BSH_VS, fragmentShader: V3_BSH_FS, fog: true,
+    transparent: true, depthWrite: false, side: T.DoubleSide });
+  const sg = new T.CircleGeometry(1, 12); sg.rotateX(-Math.PI / 2); sg.deleteAttribute('uv'); sg.deleteAttribute('normal');
+  for (const name of ['iPos', 'iMisc', 'iAnim']) sg.setAttribute(name, a[name]);
+  const inst = (g, m, order) => {
+    const o = new T.InstancedMesh(g, m, cap); o.count = 0; o.frustumCulled = false; o.renderOrder = order; V3.scene.add(o); return o;
+  };
+  V3.body = {
+    cap, n: 0, a, u, triD: Dg.tris, triS: Sg.tris,
+    detail: inst(Dg.g, mat, 0), // 상세·간단은 같은 재질(셰이더 하나)·같은 인스턴스 버퍼 — 매 프레임 한쪽만 count를 준다
+    simple: inst(Sg.g, mat, 0),
+    shadow: inst(sg, smat, 1),
+    pants: BD.PANTS.map(h => hexRgb(h).map(v => v / 255)),
+    refN: new T.Vector3(0, 0.45, 1).normalize(), // '앞을 보는 면' 기준 법선(이 면의 밝기를 1로 맞춘다)
+  };
+}
+// 장면 조명(v3UpdateEnv가 정한 반구광·해/달)을 셰이더로 — 매 프레임 v3UpdateEnv 끝에서
+function v3BodyLights() {
+  const B = V3.body; if (!B) return;
+  const u = B.u, hm = V3.hemi, sn = V3.sun;
+  const sky = u.uHemiSky.value.copy(hm.color).multiplyScalar(hm.intensity);
+  const gr = u.uHemiGround.value.copy(hm.groundColor).multiplyScalar(hm.intensity);
+  const sc = u.uSunCol.value.copy(sn.color).multiplyScalar(sn.intensity);
+  const sd = u.uSunDir.value.copy(sn.position).sub(sn.target.position);
+  if (sd.lengthSq() < 1e-8) sd.set(0, 1, 0);
+  sd.normalize();
+  const rn = B.refN, w = 0.5 * rn.y + 0.5, d = Math.max(0, rn.dot(sd));
+  const lr = gr.r + (sky.r - gr.r) * w + sc.r * d, lg = gr.g + (sky.g - gr.g) * w + sc.g * d, lb = gr.b + (sky.b - gr.b) * w + sc.b * d;
+  u.uLightInv.value = 1 / Math.max(1e-4, 0.2126 * lr + 0.7152 * lg + 0.0722 * lb);
+}
+// 지금 쓰는 쪽(3D 모델 / 스프라이트)이 상한에 닿았는가
+function v3Full() { return V3.bodyOn ? V3.body.n >= V3.body.cap : V3.spr.n >= V3.spr.cap; }
+// 사람 하나 적기 — 설정에 따라 3D 모델 인스턴스나 스프라이트 중 한쪽에(상한이면 false).
+//  pose: V3_POSE, yaw: 0 = 앞(+Z)·+90° = +X, phase: 걸음 위상(p.walkPhase), bag: 여행 가방을 드는가,
+//  ci: p가 없을 때 색 번호(탑승자), flip: 스프라이트 좌우 뒤집기(생략하면 yaw < 0 = 왼쪽을 본다)
+function v3Person(x, y, z, pose, yaw, phase, p, bright, bag, ci, flip) {
+  if (V3.bodyOn) return v3BodyPut(x, y, z, pose, yaw, phase, p, bright, bag, ci);
+  let fr;
+  if (pose === V3_POSE.LIE) fr = SPR.LIE;
+  else if ((pose === V3_POSE.WALK || pose === V3_POSE.CLIMB) && p) fr = v3WalkFrame(p, bag ? SPR.CASE_WALK : SPR.WALK);
+  else fr = bag ? SPR.CASE : SPR.STAND;
+  return v3Spr(x, y, z, fr, flip != null ? flip : yaw < 0, p, ci, bright);
+}
+function v3BodyPut(x, y, z, pose, yaw, phase, p, bright, bag, ci) {
+  const B = V3.body; if (B.n >= B.cap) return false;
+  const S = V3.spr, a = B.a, i = B.n++;
+  // 옷·피부·머리카락: v3Spr와 같은 규칙(p.color, 관리 직원은 제복). 바지: 사람 id로
+  const k = p ? (p.color | 0) : (ci | 0), cl = personCloth(p);
+  const c = cl ? v3Rgb01(cl) : S.cloth[k % S.cloth.length], s = S.skin[(k >> 3) % S.skin.length], h = S.hair[(k >> 1) % S.hair.length];
+  const id = p ? (p.id | 0) : (ci | 0), np = B.pants.length, pt = B.pants[((id % np) + np) % np];
+  const put3 = (arr, o, v) => { arr[o] = v[0]; arr[o + 1] = v[1]; arr[o + 2] = v[2]; };
+  const o3 = i * 3, o2 = i * 2, o4 = i * 4;
+  const P = a.iPos.array; P[o3] = x; P[o3 + 1] = y; P[o3 + 2] = z;
+  put3(a.iCloth.array, o3, c); put3(a.iSkin.array, o3, s); put3(a.iHair.array, o3, h); put3(a.iPants.array, o3, pt);
+  a.iMisc.array[o2] = yaw; a.iMisc.array[o2 + 1] = bright;
+  const A = a.iAnim.array;
+  A[o4] = pose; A[o4 + 1] = (phase || 0) % (Math.PI * 2); // float 정밀도를 위해 한 바퀴 안으로
+  A[o4 + 2] = bag ? 1 : 0; A[o4 + 3] = p ? hash3(id, 5, 11) : ((ci | 0) * 0.618) % 1;
+  return true;
+}
+// 프레임 끝: 상세/간단 모델 중 한쪽만 그린다(같은 버퍼라 바뀌는 순간 깜빡이지 않는다). 스프라이트를 쓰면 둘 다 0
+function v3BodyEnd() {
+  const B = V3.body; if (!B) return;
+  const BD = CONFIG.V3.BODY, n = V3.bodyOn ? B.n : 0, detail = cam.zoom >= BD.LOD_ZOOM;
+  B.detail.count = detail ? n : 0; B.simple.count = detail ? 0 : n; B.shadow.count = n;
+  if (n) for (const [name] of V3_BODY_ATTRS) v3MarkRange(B.a[name], n);
+  const per = Math.PI * 2 / Math.max(0.01, BD.BREATH_SPEED); // 숨쉬기 주기의 정수배로 되감아 끊김 없이
+  B.u.uTime.value = (performance.now() / 1000) % (per * 500);
+  V3.stats.bodies = n; V3.stats.bodyDetail = detail; V3.stats.bodyTris = n * (detail ? B.triD : B.triS);
 }
 
 /* ---------- 주차된 차: 로우폴리(차체·객실·바퀴 4개를 합친 geometry 하나) InstancedMesh ----------
@@ -8748,6 +9117,7 @@ function v3UpdateEnv(env) {
   V3.stars.visible = dark > 0.05; V3.mat.stars.opacity = dark;
   if (V3.cityWin) { V3.cityWin.visible = dark > 0.05; V3.mat.cityWin.opacity = 0.85 * dark; }
   V3.mat.lampHead.color.copy(V3.cLampOff).lerp(V3.cLampOn, dark);
+  v3BodyLights(); // 3D 사람 셰이더에 장면과 같은 빛을 넘긴다
 }
 
 /* =====================================================================
