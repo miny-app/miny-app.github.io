@@ -693,7 +693,7 @@ const CONFIG = {
     SLOW_FPS: 20, SLOW_SEC: 10, // 이 FPS 아래로 이만큼 머물면 2D 안내 알림(세션당 한 번)
     /* 사람 3D-1: 로우폴리 3D 사람(코드로 만든 모델, InstancedMesh + 셰이더 애니메이션). 키 약 17단위, 2.5등신 */
     BODY: {
-      LOD_ZOOM: 1.0,             // cam.zoom이 이 이상이면 상세 모델(약 250삼각형), 아래면 간단 모델(약 40삼각형)
+      LOD_ZOOM: 1.0,             // cam.zoom이 이 이상이면 상세 모델(344삼각형 — 소품·머리 모양 포함), 아래면 간단 모델(약 40삼각형)
       PANTS: ['#2f3e66', '#7a7f88', '#6b4a32', '#24262b', '#4a6fa5'], // 바지(남색·회색·갈색·검정·청바지) — 사람 id로 고른다
       SHOE: '#3a2f2a', EYE: '#1b1b24', BAG: '#8a5530', // 고정색(신발·눈·여행 가방)
       LEG_SWING: 30, ARM_SWING: 25, // 걷기: 다리·팔 흔들기(±도)
@@ -727,6 +727,25 @@ const CONFIG = {
       SLEEP_HOTEL: [22 * 60, 7 * 60],      // 호텔: 자는 시각
       SEAT_SHUFFLE_MIN: 90,      // 주거·호텔 낮 자리: 이 시간(분)마다 사람마다 고르는 자리를 바꾼다
       TURN_SPEED: 540,           // 3D 사람이 도는 빠르기(도/초)
+      /* 사람 3D-3: 개성과 생활감(상세 모델의 소품·머리 모양, 대기 동작, 스트레스 자세, 체형) */
+      PROP_COL: {                // 소품 고정색(uPal 끝에 V3_FIX_MATS 순서로 붙는다)
+        CAP_GUARD: '#26335f', CAP_MED: '#f4f6f8', CROSS: '#e0393e', MOP_STICK: '#b0844f', MOP_HEAD: '#a3a6ab',
+        BRIEF: '#3d2819', SHOPBAG: '#d8b685', PHONE: '#16171b',
+      },
+      BRIEF_P: 0.7,              // 사무실 직원이 이동할 때 서류 가방을 드는 비율
+      SHOPBAG_MIN: 90,           // 상가에 들렀다 나온 뒤 쇼핑백을 드는 시간(게임 분)
+      HAIR_P: [0.34, 0.33],      // 머리 모양 비율: 기본 · 긴 머리(나머지 = 짧은 머리, 모자를 쓰면 늘 짧은 머리)
+      SHORT_HAIR: 0.96,          // 짧은 머리: 머리카락 위쪽을 머리 중심 쪽으로 줄이는 배율(얇고 둥글게)
+      IDLE_P: [0.4, 0.3],        // 대기 동작 비율: 휴대폰 · 시계(나머지 = 그냥 서기)
+      PHONE_ARM: 100, PHONE_IN: 25, PHONE_HEAD: 15, // 휴대폰: 오른팔 앞으로(도) · 안쪽으로(도) · 머리 숙이기(도)
+      WATCH_ARM: 70, WATCH_HEAD: 18, WATCH_PERIOD: 6, WATCH_SEC: 1.5, // 시계: 왼팔(도) · 머리(도) · 주기(초) · 보는 시간(초)
+      SWAY: 1.2, SWAY_SPEED: 0.7, // 그냥 서기: 무게 중심 옮기기(좌우 기울기 ±도) · 빠르기(라디안/초)
+      TIRED_HEAD: 12, TIRED_ARM: 8, // 스트레스 1(짜증): 머리 숙이기 · 팔 앞으로 처지기(도)
+      CROSS_ARM: 60, CROSS_IN: 40, CROSS_OFF: 8, // 스트레스 2(화남) 팔짱: 앞으로(도) · 안쪽으로(Z축, 도) · 오른팔을 덜 들어 겹치지 않게(도)
+      TAP_ANG: 18, TAP_SPEED: 14, // 스트레스 2: 발 까딱(도) · 빠르기(라디안/초)
+      ANGRY_SWING: 1.5,          // 스트레스 2: 걸을 때 팔 흔들기 배율
+      ANGRY_RED: 0.25, ANGRY_COL: '#e8402e', // 스트레스 2: 피부를 이 색 쪽으로 섞는 비율
+      HEIGHT: [0.92, 1.08], WIDTH: [0.94, 1.10], // 사람별 키·몸 너비 배율(발 위치 기준)
     },
   },
 };
@@ -1092,6 +1111,7 @@ const R = {
   damaged: new Set(),    // 손상된 시설(fac.damagedAt != null)
   stressed: new Set(),   // 방에 들어갈 때 스트레스가 쓰러질 수 있는 정도였던 사람(방 안에서는 줄기만 하므로 나머지는 볼 필요가 없다)
   waitingVisitors: new Set(), // 엘리베이터를 기다리는 바깥 손님(포기 검사용 — 상태가 바뀐 사람은 검사할 때 뺀다)
+  shopBag: new Map(),    // 사람 3D-3: 상가에 들렀다 나온 사람 id → 쇼핑백을 내려놓는 게임 시각(그림 전용 — 저장하지 않는다)
 };
 const UI = { tool: null, speed: 1, effSpeed: 1, nightFF: false, preview: null, sheet: null, selectedId: 0, devTaps: [], stressView: false, coverView: false, category: 'basic', overlay: null, view: null };
 const cam = { x: 0, y: 0, zoom: 1 };
@@ -1150,6 +1170,16 @@ function resetRuntime() {
   R.stores = new Set(); R.hotels = new Set(); R.occ = new Map(); R.storePrev = new Map(); R.visitorCount = 0;
   R.services = new Set(); R.parkings = new Set(); R.cover = null; R.sirens = []; R.fireZone = new Set();
   R.byType = new Map(); R.rentables = new Set(); R.damaged = new Set(); R.stressed = new Set(); R.waitingVisitors = new Set();
+  R.shopBag = new Map();
+}
+// 사람 3D-3: 상가에서 나온 사람에게 쇼핑백 표시(끝난 것·떠난 사람은 넣을 때와 v3UpdatePeople이 1초마다 지운다)
+function shopBagMark(p) {
+  const M = R.shopBag;
+  if (M.size >= 64) shopBagSweep();
+  M.set(p.id, G.time + CONFIG.V3.BODY.SHOPBAG_MIN);
+}
+function shopBagSweep() {
+  for (const [id, t] of R.shopBag) if (t <= G.time || !R.personMap.has(id)) R.shopBag.delete(id);
 }
 function facsOfType(type) { return R.byType.get(type) || EMPTY_SET; }
 const EMPTY_SET = new Set();
@@ -1915,6 +1945,8 @@ function leaveFac(p) {
   if (p.where != null) {
     const s = R.occ.get(p.where);
     if (s) { s.delete(p.id); const f = R.facMap.get(p.where); if (f) f.inside = s.size; }
+    const sf = R.facMap.get(p.where);
+    if (sf && sf.type === 'shop' && sf.id !== p.home && p.role !== 'staff') shopBagMark(p); // 그림 전용(시뮬레이션에는 쓰지 않는다)
   }
   p.where = null;
   // 쓰러진 채 방을 나가게 되면(대피·영업 종료 등) 응급 상황은 끝난다 — 맡은 의료진 일은 updateJobs가 정리한다
@@ -2273,7 +2305,7 @@ function removePerson(p) { // 빌딩에서 완전히 떠난다
   if (fac && fac.tenants) { const i = fac.tenants.indexOf(p.id); if (i >= 0) fac.tenants.splice(i, 1); }
   if (isTransient(p) && R.personMap.has(p.id)) R.visitorCount = Math.max(0, R.visitorCount - 1);
   R.personMap.delete(p.id);
-  R.stressed.delete(p); R.waitingVisitors.delete(p);
+  R.stressed.delete(p); R.waitingVisitors.delete(p); R.shopBag.delete(p.id);
   p.state = 'gone';
 }
 
@@ -8406,7 +8438,7 @@ function v3Bub(x, y, z, frame) {
 // 머리 위 스트레스 말풍선(2D drawStressBubble과 같은 기준). 확대 조건은 부르는 쪽에서 본다
 function v3StressBub(p, x, y, z) {
   const s = curStress(p); if (s < SC.SHOW_DOTS) return;
-  const C = CONFIG.V3, dy = V3.bodyOn ? C.BODY.BUBBLE_DY : C.BUBBLE_DY; // 3D 모델은 머리가 조금 더 높다
+  const C = CONFIG.V3, dy = V3.bodyOn ? C.BODY.BUBBLE_DY * v3HeightScale(p) : C.BUBBLE_DY; // 3D 모델은 머리가 조금 더 높다(키 배율만큼)
   v3Bub(x + C.BUBBLE_DX, y + dy, z + 0.6, s >= SC.SHOW_BANG ? SPR.BANG : SPR.DOTS);
 }
 // 스프라이트 밝기: 지하·불 켜진 곳 1, 밤에 불 꺼진 방과 거리는 어둠(computeEnv)만큼 어둡게
@@ -8494,7 +8526,7 @@ function v3OccCb(p, px, py, pose) {
     const o = V3P.s;
     if (!v3Person(o.x, o.y, o.z, o.pose, o.yaw, o.h, p, V3P.br, false)) return;
     if (V3P.bub) { // 말풍선: 앉으면 몸이 올라간 만큼, 누우면 머리 높이로
-      const body = V3.bodyOn, dy = o.pose === V3_POSE.SLEEP ? o.h - 10 : (body && v3SeatedPose(o.pose) ? o.h + C.BODY.SIT_LIFT - V3_BODY_PIV.HIP_L[1] : 0);
+      const body = V3.bodyOn, dy = o.pose === V3_POSE.SLEEP ? o.h - 10 : (body && v3SeatedPose(o.pose) ? o.h + C.BODY.SIT_LIFT - V3_BODY_PIV.HIP_L[1] * v3HeightScale(p) : 0);
       v3StressBub(p, o.x, o.y + dy, o.z);
     }
     return;
@@ -8532,6 +8564,7 @@ function v3UpdatePeople(env) {
   if (now - V3.yawSweep > 1000) { // 1초 넘게 그려지지 않은 사람(떠남·철거·화면 밖)의 방향 기억을 지운다
     V3.yawSweep = now;
     for (const [id, e] of V3.yawMap) if (now - e.at > 1000) V3.yawMap.delete(id);
+    if (G) shopBagSweep(); // 사람 3D-3: 끝난 쇼핑백 표시·떠난 사람을 지운다
   }
   if (V3.vis.any && G) {
     const M = C.CULL_MARGIN, f0 = V3.vis.f0 - M, f1 = V3.vis.f1 + M;
@@ -8617,14 +8650,24 @@ function v3UpdatePeople(env) {
  *  정점 속성: aTag(x 움직임 묶음 V3_PART, y 색 종류 V3_MAT) · aPivot(그 부위가 도는 축: 팔 = 어깨, 다리 = 엉덩이).
  *  인스턴스 속성(상세·간단·그림자가 같은 버퍼를 함께 쓴다 — V3_BODY_ATTRS):
  *   iPos(xyz 발 위치 — 앉기·자기도 바닥 높이, w 방향 yaw) · iAnim(x 자세 V3_POSE, y 걸음 위상(앉기·타이핑·먹기·관람·자기는 자리 높이 h),
- *   z 가방 0/1, w 사람별 난수) ·
+ *   z 묶음 = 가방(0/1) + 2 × 스트레스 단계(0~2) + 8 × 소품 번호(V3_PROP), w 사람별 난수) ·
  *   iCol(옷·피부·머리카락·바지의 팔레트 번호 — uPal 안의 절대 번호) · iBright(밝기)
  *  속성 한도: InstancedMesh라 three가 instanceMatrix(4칸)를 더 넣는다. 정점 4 + 인스턴스 4 + 4 = 12 ≤ 16.
  *   (예전엔 5 + 7 + 4 = 16을 넘어 'Too many attributes'로 링크가 실패했다 — 속성을 늘릴 땐 이 합을 확인)
  *  메시는 v3InitBodies에서 한 번만 만든다. 설정(SETTINGS.body3d)을 바꿔도 count만 바뀐다
  * ===================================================================== */
 const V3_PART = { BODY: 0, HEAD: 1, ARM_L: 2, ARM_R: 3, LEG_L: 4, LEG_R: 5, BAG: 6 };   // 셰이더의 part 번호와 같다
-const V3_MAT = { CLOTH: 0, SKIN: 1, HAIR: 2, PANTS: 3, SHOE: 4, EYE: 5, BAG: 6 };       // 셰이더의 색 고르기와 같다
+// 셰이더의 색 고르기·보이기와 같다. 7~9 머리 모양(머리카락 색 iCol.z) · 10~17 소품(고정색 = uPal[PAL_FIX + (번호 - 10)])
+//  7 위쪽 머리카락(늘 보임, 짧은 머리면 줄어든다) · 8 옆·뒤 머리카락(짧은 머리면 숨김) · 9 긴 머리(긴 머리만)
+//  10 경비원 모자(소품 1) · 11 의료진 모자 · 12 빨간 십자(소품 2) · 13 대걸레 자루 · 14 걸레(소품 3) ·
+//  15 서류 가방(소품 4, 여행 가방이 없을 때) · 16 쇼핑백(소품 5, 여행 가방이 없을 때) · 17 휴대폰(휴대폰 보기 동작일 때)
+const V3_MAT = { CLOTH: 0, SKIN: 1, HAIR: 2, PANTS: 3, SHOE: 4, EYE: 5, BAG: 6,
+  HAIR_TOP: 7, HAIR_SIDE: 8, HAIR_LONG: 9,
+  CAP_GUARD: 10, CAP_MED: 11, CROSS: 12, MOP_STICK: 13, MOP_HEAD: 14, BRIEF: 15, SHOPBAG: 16, PHONE: 17 };
+const V3_FIX_MAT0 = 10; // 고정색 소품 첫 번호 — 아래 목록 순서 = 팔레트 순서(CONFIG.V3.BODY.PROP_COL의 키)
+const V3_FIX_MATS = ['CAP_GUARD', 'CAP_MED', 'CROSS', 'MOP_STICK', 'MOP_HEAD', 'BRIEF', 'SHOPBAG', 'PHONE'];
+// iAnim.z = 가방(0/1) + 2 × 스트레스 단계(0/1/2) + 8 × 소품 번호(셰이더가 같은 식으로 푼다)
+const V3_PROP = { NONE: 0, CAP_GUARD: 1, CAP_MED: 2, MOP: 3, BRIEF: 4, SHOPBAG: 5 };
 // 셰이더의 pose 번호와 같다(셰이더는 floor(iAnim.x + 0.5)로 반올림해 비교). SIT~SLEEP은 iAnim.y에 자리 높이 h를 넣는다
 const V3_POSE = { STAND: 0, WALK: 1, CLIMB: 2, LIE: 3, SPRAY: 4, SIT: 5, TYPE: 6, EAT: 7, WATCH: 8, SLEEP: 9, BROWSE: 10 };
 function v3SeatedPose(pose) { return pose >= V3_POSE.SIT && pose <= V3_POSE.SLEEP; }
@@ -8710,8 +8753,9 @@ const V3_BODY_PIV = {
   O: [0, 0, 0], NECK: [0, 10.2, 0],
   HIP_L: [1.0, 4.8, 0], HIP_R: [-1.0, 4.8, 0],
   SH_L: [2.75, 9.6, 0], SH_R: [-2.75, 9.6, 0],
+  HAIR_C: [0, 13.55, -0.2], // 머리카락 구의 중심(짧은 머리는 위쪽 머리카락을 여기로 줄인다)
 };
-// 상세 모델(약 250삼각형): 다리·신발·엉덩이·몸통·팔·손·머리(구)·머리카락·눈·여행 가방(오른손 = -X)
+// 상세 모델(344삼각형 = 기본 244 + 머리 모양·소품 100, 한도 350): 다리·신발·엉덩이·몸통·팔·손·머리(구)·머리카락·눈·여행 가방(오른손 = -X)
 function v3BodyDetail(bb) {
   const P = V3_PART, M = V3_MAT, V = V3_BODY_PIV;
   for (const [sx, pt, pv] of [[1, P.LEG_L, V.HIP_L], [-1, P.LEG_R, V.HIP_R]]) {
@@ -8725,12 +8769,27 @@ function v3BodyDetail(bb) {
     bb.box({ x: sx * 2.85, y0: 5.3, y1: 6.5, z: 0, wb: 0.62, wt: 0.62, d: 0.65, pt, mt: M.SKIN, pv, faces: 'fblrd' }); // 손
   }
   bb.sphere(0, 13.4, 0, 3.3, 8, 5, P.HEAD, M.SKIN, V.NECK); // 머리(64)
-  // 머리카락: 조금 큰 구에서 위(이마 위까지)·옆·뒤(목덜미까지)만 남긴다
-  bb.sphere(0, 13.55, -0.2, 3.55, 8, 5, P.HEAD, M.HAIR, V.NECK,
-    (x, y, z) => y > 0.35 || (y > -0.35 && z < 0.2) || (y > -0.8 && z < -0.3));
+  // 머리카락(40): 조금 큰 구에서 위(이마 위까지)·옆·뒤(목덜미까지)만 남긴다.
+  //  사람 3D-3: 위쪽(24, HAIR_TOP — 늘 보임)과 옆·뒤(16, HAIR_SIDE — 짧은 머리면 숨김)로 나눈다
+  const HC = V.HAIR_C, hairKeep = (x, y, z) => y > 0.35 || (y > -0.35 && z < 0.2) || (y > -0.8 && z < -0.3);
+  bb.sphere(HC[0], HC[1], HC[2], 3.55, 8, 5, P.HEAD, M.HAIR_TOP, V.NECK, (x, y, z) => y > 0.35);
+  bb.sphere(HC[0], HC[1], HC[2], 3.55, 8, 5, P.HEAD, M.HAIR_SIDE, V.NECK, (x, y, z) => !(y > 0.35) && hairKeep(x, y, z));
   for (const sx of [1, -1]) bb.box({ x: sx * 1.0, y0: 12.45, y1: 13.55, z: 2.95, wb: 0.3, wt: 0.3, d: 0.22, pt: P.HEAD, mt: M.EYE, pv: V.NECK, faces: 'flrtd' }); // 눈
   bb.box({ x: -2.85, y0: 0.6, y1: 4.7, z: 0, wb: 0.55, wt: 0.55, d: 1.7, pt: P.BAG, mt: M.BAG, pv: V.SH_R });              // 여행 가방
   bb.box({ x: -2.85, y0: 4.7, y1: 5.4, z: 0, wb: 0.2, wt: 0.2, d: 0.5, pt: P.BAG, mt: M.BAG, pv: V.SH_R, faces: 'fblr' }); // 손잡이
+  // 사람 3D-3: 머리 모양·소품(셰이더가 색 번호로 하나만 보이고 나머지는 축으로 접는다) — 모두 100삼각형
+  bb.box({ x: 0, y0: 9.6, y1: 13.6, z: -2.75, wb: 2.5, wt: 2.9, d: 0.65, pt: P.HEAD, mt: M.HAIR_LONG, pv: V.NECK, faces: 'fblrd' }); // 긴 머리(10): 뒤로 내려온다
+  bb.box({ x: 0, y0: 15.2, y1: 17.5, z: -0.15, wb: 3.15, wt: 2.8, d: 3.1, pt: P.HEAD, mt: M.CAP_GUARD, pv: V.NECK, faces: 'fblrt' }); // 경비원 모자(10)
+  bb.box({ x: 0, y0: 15.15, y1: 15.45, z: 3.6, wb: 2.9, wt: 2.9, d: 0.85, pt: P.HEAD, mt: M.CAP_GUARD, pv: V.NECK, faces: 'ftdlr' }); // 챙(10)
+  bb.box({ x: 0, y0: 15.7, y1: 17.9, z: -0.2, wb: 2.7, wt: 2.4, d: 2.3, pt: P.HEAD, mt: M.CAP_MED, pv: V.NECK, faces: 'fblrt' }); // 의료진 모자(10)
+  bb.box({ x: 0, y0: 16.35, y1: 17.55, z: 2.1, wb: 0.16, wt: 0.16, d: 0.06, pt: P.HEAD, mt: M.CROSS, pv: V.NECK, faces: 'f' }); // 십자 세로(2)
+  bb.box({ x: 0, y0: 16.8, y1: 17.1, z: 2.1, wb: 0.6, wt: 0.6, d: 0.07, pt: P.HEAD, mt: M.CROSS, pv: V.NECK, faces: 'f' });      // 십자 가로(2)
+  bb.box({ x: -2.85, y0: 0.9, y1: 7.2, z: 0.15, wb: 0.17, wt: 0.17, d: 0.17, pt: P.ARM_R, mt: M.MOP_STICK, pv: V.SH_R, faces: 'fblr' }); // 대걸레 자루(8): 손을 지나 바닥까지
+  bb.box({ x: -2.85, y0: 0, y1: 0.9, z: 0.15, wb: 0.5, wt: 0.3, d: 1.3, pt: P.ARM_R, mt: M.MOP_HEAD, pv: V.SH_R, faces: 'fblrt' }); // 걸레(10)
+  bb.box({ x: -2.85, y0: 2.7, y1: 5.35, z: 0, wb: 0.38, wt: 0.38, d: 1.45, pt: P.ARM_R, mt: M.BRIEF, pv: V.SH_R, faces: 'fblrt' }); // 서류 가방(10): 여행 가방 자리
+  bb.box({ x: 2.9, y0: 2.2, y1: 4.6, z: 0, wb: 0.5, wt: 0.5, d: 1.15, pt: P.ARM_L, mt: M.SHOPBAG, pv: V.SH_L, faces: 'fblrt' }); // 쇼핑백(10)
+  bb.box({ x: 2.9, y0: 4.6, y1: 5.45, z: 0, wb: 0.07, wt: 0.07, d: 0.5, pt: P.ARM_L, mt: M.SHOPBAG, pv: V.SH_L, faces: 'fblr' }); // 손잡이(8)
+  bb.box({ x: -2.85, y0: 4.2, y1: 5.4, z: 0.3, wb: 0.42, wt: 0.42, d: 0.1, pt: P.ARM_R, mt: M.PHONE, pv: V.SH_R, faces: 'fblrd' }); // 휴대폰(10): 손끝 앞 — 팔을 들면 화면(앞면)이 위를 본다
 }
 // 간단 모델(약 40삼각형): 다리 묶음·몸통·머리(상자, 위·뒤는 머리카락)·눈·가방 — 같은 aTag(part·mat) 약속
 function v3BodySimple(bb) {
@@ -8770,10 +8829,20 @@ uniform vec3 uShade;
 uniform vec3 uShoe;
 uniform vec3 uEye;
 uniform vec3 uBag;
+uniform vec4 uIdle;
+uniform vec4 uIdle2;
+uniform vec4 uChance;
+uniform vec4 uMood;
+uniform vec4 uMood2;
+uniform vec4 uProp;
+uniform vec4 uShape;
+uniform vec4 uHairC;
+uniform vec4 uRed;
 varying vec3 vColor;
 #include <fog_pars_vertex>
 vec3 bRotX(vec3 v, float a) { float c = cos(a); float s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 vec3 bRotY(vec3 v, float a) { float c = cos(a); float s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
+vec3 bRotZ(vec3 v, float a) { float c = cos(a); float s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
 void main() {
   // 자세(V3_POSE와 같은 번호, 반올림해 비교): 0 서기 · 1 걷기 · 2 계단 · 3 바닥에 눕기 · 4 소화 ·
   //  5 앉기 · 6 타이핑 · 7 먹기 · 8 관람 · 9 자기(가구 위에 눕기) · 10 구경
@@ -8790,12 +8859,63 @@ void main() {
   float browse = (pose > 9.5 && pose < 10.5) ? 1.0 : 0.0;
   float seatH = (sit + sleep) * iAnim.y;                    // 앉기·자기: iAnim.y = 자리 높이(걸음 위상 대신)
   float stand = 1.0 - walk - lie;                           // 숨쉬기: 서기·소화·앉기 무리·구경
-  float bag = iAnim.z * (1.0 - lie);
+  // 사람 3D-3: iAnim.z 묶음 = 가방(0/1) + 2 × 스트레스 단계(0~2) + 8 × 소품 번호(0~7) — JS v3BodyPut과 같은 식
+  float zi = floor(iAnim.z + 0.5);
+  float prop = floor(zi / 8.0);
+  float zr = zi - prop * 8.0;
+  float tier = floor(zr / 2.0);
+  float bagBit = zr - tier * 2.0;
+  float bag = bagBit * (1.0 - lie);
   float sw = walk * sin(iAnim.y);
   // 부위: 0 몸 · 1 머리 · 2 왼팔 · 3 오른팔 · 4 왼다리 · 5 오른다리 · 6 가방
   float part = floor(aTag.x + 0.5);
+  float m = floor(aTag.y + 0.5); // 색 번호(V3_MAT)
   vec3 p = position;
   vec3 n = normal;
+  // 사람별 난수: 같은 iAnim.w에서 서로 다른 값으로 뽑는다(키 · 너비 · 대기 동작 · 머리 모양 · 시계 박자)
+  float rw = iAnim.w;
+  float rH = fract(rw * 7.31);
+  float rW = fract(rw * 13.7);
+  float rI = fract(rw * 3.17);
+  float rHair = fract(rw * 5.53);
+  float rT = fract(rw * 11.3);
+  // 스트레스 자세는 서기·걷기·계단(0~2)만(앉기·자기·눕기·소화·구경은 그대로). 대기 동작은 서기(0)만
+  float upright = pose < 2.5 ? 1.0 : 0.0;
+  float idle = pose < 0.5 ? 1.0 : 0.0;
+  float t1 = upright * step(0.5, tier);       // 짜증 이상
+  float t2 = upright * step(1.5, tier);       // 화남
+  // 손이 비었나: 오른손 = 여행 가방·대걸레·서류 가방, 왼손 = 쇼핑백(든 손으로는 휴대폰·시계·팔짱을 하지 않는다)
+  float busyR = max(bagBit, (prop > 2.5 && prop < 4.5) ? 1.0 : 0.0);
+  float busyL = (prop > 4.5 && prop < 5.5) ? 1.0 : 0.0;
+  float calm = idle * (1.0 - t2);
+  float phone = calm * (1.0 - busyR) * (rI < uChance.x ? 1.0 : 0.0);
+  float watchS = calm * (1.0 - busyL) * ((rI >= uChance.x && rI < uChance.x + uChance.y) ? 1.0 : 0.0);
+  float plain = calm * (1.0 - phone) * (1.0 - watchS);
+  float crossA = idle * t2 * (1.0 - busyR) * (1.0 - busyL);
+  float tap = idle * t2;
+  // 시계: uIdle2.x초마다 uIdle2.y초 동안 왼팔을 들었다 내린다(사람마다 박자가 다르다)
+  float wT = mod(uTime + rT * uIdle2.x, uIdle2.x);
+  float watchK = watchS * (wT < uIdle2.y ? clamp(2.0 * sin(3.1415927 * wT / uIdle2.y), 0.0, 1.0) : 0.0);
+  // 머리 모양(0 기본 · 1 긴 머리 · 2 짧은 머리 — 모자를 쓰면 짧은 머리)과 소품 보이기: 숨길 부품은 축(aPivot)으로 접는다
+  float hv = (prop > 0.5 && prop < 2.5) ? 2.0 : (rHair < uChance.z ? 0.0 : (rHair < uChance.z + uChance.w ? 1.0 : 2.0));
+  float vis = 1.0;
+  if (m > 7.5 && m < 8.5) vis = hv < 1.5 ? 1.0 : 0.0;                                  // 옆·뒤 머리카락
+  else if (m > 8.5 && m < 9.5) vis = (hv > 0.5 && hv < 1.5) ? 1.0 : 0.0;               // 긴 머리
+  else if (m > 9.5 && m < 10.5) vis = (prop > 0.5 && prop < 1.5) ? 1.0 : 0.0;          // 경비원 모자
+  else if (m > 10.5 && m < 12.5) vis = (prop > 1.5 && prop < 2.5) ? 1.0 : 0.0;         // 의료진 모자·십자
+  else if (m > 12.5 && m < 14.5) vis = (prop > 2.5 && prop < 3.5) ? 1.0 : 0.0;         // 대걸레
+  else if (m > 14.5 && m < 15.5) vis = (prop > 3.5 && prop < 4.5) ? 1.0 - bagBit : 0.0; // 서류 가방(여행 가방과 함께 보이지 않는다)
+  else if (m > 15.5 && m < 16.5) vis = (prop > 4.5 && prop < 5.5) ? 1.0 - bagBit : 0.0; // 쇼핑백
+  else if (m > 16.5) vis = phone;                                                       // 휴대폰
+  p = aPivot + (p - aPivot) * vis;
+  if (m > 6.5 && m < 7.5 && hv > 1.5) p = uHairC.xyz + (p - uHairC.xyz) * uHairC.w;   // 짧은 머리: 위쪽 머리카락을 얇게
+  // 화남(서기): 오른발 앞쪽을 뒤꿈치 축으로 빠르게 까딱인다(상세 모델 신발만)
+  if (tap > 0.5 && part > 4.5 && part < 5.5 && m > 3.5 && m < 4.5) {
+    vec3 heel = vec3(-1.0, 0.0, -0.85);
+    float ta = -uMood2.x * abs(sin(uTime * uMood2.y + rw * 20.0));
+    p = heel + bRotX(p - heel, ta);
+    n = bRotX(n, ta);
+  }
   // 먹기: 오른팔을 사람마다 다른 주기(uEat.x~y초)·위상으로 입 쪽에 올렸다 내린다(uEat.z초 동안)
   float eatT = mod(uTime + iAnim.w * 37.0, mix(uEat.x, uEat.y, iAnim.w));
   float eatK = eat * (eatT < uEat.z ? sin(3.1415927 * eatT / uEat.z) : 0.0);
@@ -8808,15 +8928,22 @@ void main() {
   float armL = spray * uPoseA.w + sit * uSit.y + typing * (uAct.x - uSit.y + uAct.y * sin(tj)) + brK * brL * uBrowse.z;
   float armR = spray * uPoseA.w + sit * uSit.y + typing * (uAct.x - uSit.y + uAct.y * sin(tj + 2.1)) + brK * (1.0 - brL) * uBrowse.z
     + eatK * (uAct.w - uSit.y);
-  // 팔다리: 축(aPivot)을 중심으로 X축 회전(음수 = 앞으로). 걸을 때 다리와 같은 쪽 팔은 반대로. 앉으면 다리를 앞으로 90°
+  // 사람 3D-3: 짜증이면 두 팔이 조금 앞으로 처진다(팔짱이면 빼고) · 시계(왼팔) · 휴대폰(오른팔) · 팔짱(두 팔 + 안쪽 Z축)
+  armL += t1 * (1.0 - crossA) * uMood.y + watchK * uIdle.z + crossA * uMood.z;
+  armR += t1 * (1.0 - crossA) * uMood.y + phone * uIdle.x + crossA * (uMood.z - uRed.w);
+  float azL = -crossA * uMood.w;                  // 왼팔(+X)은 음수가 안쪽
+  float azR = crossA * uMood.w + phone * uProp.x; // 오른팔(-X)은 양수가 안쪽
+  float swM = 1.0 + t2 * (uMood2.z - 1.0);        // 화나면 걸을 때 팔을 더 크게 흔든다
+  // 팔다리: 축(aPivot)을 중심으로 (팔은 먼저 Z축으로 안쪽, 그다음) X축 회전(음수 = 앞으로). 걸을 때 다리와 같은 쪽 팔은 반대로. 앉으면 다리를 앞으로 90°
   float ang = 0.0;
+  float az = 0.0;
   if (part > 3.5 && part < 4.5) ang = uSwing.x * sw - sit * 1.5707963;
   else if (part > 4.5 && part < 5.5) ang = -uSwing.x * sw - sit * 1.5707963;
-  else if (part > 1.5 && part < 2.5) ang = -uSwing.y * sw - armL;
-  else if (part > 2.5 && part < 3.5) ang = uSwing.y * sw * (1.0 - bag) - armR;
+  else if (part > 1.5 && part < 2.5) { ang = -uSwing.y * swM * sw - armL; az = azL; }
+  else if (part > 2.5 && part < 3.5) { ang = uSwing.y * swM * sw * (1.0 - bag) - armR; az = azR; }
   else if (part > 5.5) ang = uPoseB.y * sw;
-  p = aPivot + bRotX(p - aPivot, ang);
-  n = bRotX(n, ang);
+  p = aPivot + bRotX(bRotZ(p - aPivot, az), ang);
+  n = bRotX(bRotZ(n, az), ang);
   if (part > 5.5) p = aPivot + (p - aPivot) * bag; // 가방이 없으면 크기 0
   // 간단 모델은 다리 묶음이 몸(part 0) 상자의 아래쪽(y 0~5) — 앉으면 아래 꼭짓점만 엉덩이 축으로 앞으로 돌린다
   //  (상세 모델의 몸 꼭짓점은 모두 y 4.4 이상이라 해당 없음)
@@ -8825,11 +8952,12 @@ void main() {
     p = hip + bRotX(p - hip, -1.5707963);
     n = bRotX(n, -1.5707963);
   }
-  // 구경: 머리를 목 축으로 좌우로 천천히 돌린다
+  // 구경: 머리를 목 축으로 좌우로 천천히 돌린다. 사람 3D-3: 짜증·휴대폰·시계는 머리를 숙인다(양수 = 앞으로)
   if (part > 0.5 && part < 1.5) {
     float hy = browse * uBrowse.x * sin(uTime * uBrowse.y + iAnim.w * 6.2832);
-    p = aPivot + bRotY(p - aPivot, hy);
-    n = bRotY(n, hy);
+    float hx = t1 * uMood.x + phone * uIdle.y + watchK * uIdle.w;
+    p = aPivot + bRotY(bRotX(p - aPivot, hx), hy);
+    n = bRotY(bRotX(n, hx), hy);
   }
   // 숨쉬기(사람마다 위상이 다르다) — 서기 무리: 몸통 위쪽·머리·팔·가방이 살짝 오르내린다(관람은 더 작게). 자기는 느리게(아래 눕기에서)
   float brw = sin(uTime * uPoseB.z * mix(1.0, uSit.z, sleep) + iAnim.w * 6.2832);
@@ -8838,20 +8966,30 @@ void main() {
   else if (part < 3.5 || part > 5.5) p.y += br;
   // 걷기: 몸이 위아래로 들썩인다(한 걸음에 한 번)
   p.y += walk * uSwing.z * abs(cos(iAnim.y));
-  // 앉기: 엉덩이 축(uEat.w)이 자리 윗면(+ uSit.x)에 오게 몸 전체를 옮긴다 — iPos.y(발밑 그림자)는 바닥에 남는다
-  p.y += sit * (seatH + uSit.x - uEat.w);
+  // 그냥 서기: 발을 축으로 좌우로 아주 조금 기울여 무게 중심을 옮긴다
+  float swayA = plain * uIdle2.z * sin(uTime * uIdle2.w + rw * 6.2832);
+  p = bRotZ(p, swayA);
+  n = bRotZ(n, swayA);
+  // 체형: 발 위치(원점)를 기준으로 키(hs)·몸 너비(ws) 배율 — 법선은 역배율로
+  float hs = mix(uShape.x, uShape.y, rH);
+  float ws = mix(uShape.z, uShape.w, rW);
+  p *= vec3(ws, hs, ws);
+  n = normalize(n * vec3(1.0 / ws, 1.0 / hs, 1.0 / ws));
+  // 앉기: 엉덩이 축(uEat.w × 키 배율)이 자리 윗면(+ uSit.x)에 오게 몸 전체를 옮긴다 — iPos.y(발밑 그림자)는 바닥에 남는다
+  p.y += sit * (seatH + uSit.x - uEat.w * hs);
   // 계단: 발을 축으로 앞으로 조금 숙인다
   float lean = climb * uPoseA.x;
   p = bRotX(p, lean);
   n = bRotX(n, lean);
   // 눕기: 큰 머리를 얼굴 쪽으로 옮긴 뒤 뒤로 눕히고(머리 = -Z), 몸통 두께만큼 올려 바닥에 붙인다. 몸 길이 가운데를 발 위치에
   //  자기: 같은 자세를 자리 높이(침대·소파 윗면) 위에, 가슴이 천천히 오르내린다
+  //  (사람 3D-3: 두께 쪽 값은 너비 배율, 몸 길이 쪽 값은 키 배율을 곱해 바닥·침대 위·가운데에 그대로 맞춘다)
   if (lie > 0.5) {
-    if (part > 0.5 && part < 1.5) p.z += uPoseA.z;
+    if (part > 0.5 && part < 1.5) p.z += uPoseA.z * ws;
     p = bRotX(p, -1.5707963);
     n = bRotX(n, -1.5707963);
-    p.y += uPoseA.y + seatH;
-    p.z += uPoseB.x;
+    p.y += uPoseA.y * ws + seatH;
+    p.z += uPoseB.x * hs;
     float bs = sleep * uSwing.w * 1.5 * brw;
     if (part < 0.5) p.y += bs * clamp((position.y - 5.0) / 5.3, 0.0, 1.0);
     else if (part > 1.5 && part < 3.5) p.y += bs * 0.6;
@@ -8861,11 +8999,13 @@ void main() {
   n = normalize(bRotY(n, iPos.w));
   vec4 mvPosition = viewMatrix * vec4(iPos.xyz + p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  // 색: 0 옷 · 1 피부 · 2 머리카락 · 3 바지(iCol.x~w = 팔레트 번호) · 4 신발 · 5 눈 · 6 가방
-  float m = floor(aTag.y + 0.5);
-  float palIdx = m < 0.5 ? iCol.x : (m < 1.5 ? iCol.y : (m < 2.5 ? iCol.z : iCol.w));
+  // 색: 0 옷 · 1 피부 · 2·7·8·9 머리카락 · 3 바지(iCol.x~w = 팔레트 번호) · 4 신발 · 5 눈 · 6 가방 ·
+  //  10~17 소품 고정색(uPal[PAL_FIX + 번호 - 10] — V3_FIX_MATS 순서)
+  float palIdx = m < 0.5 ? iCol.x : (m < 1.5 ? iCol.y : ((m < 2.5 || (m > 6.5 && m < 9.5)) ? iCol.z
+    : (m < 3.5 ? iCol.w : float(PAL_FIX) + m - 10.0)));
   vec3 base = uPal[int(clamp(palIdx, 0.0, float(PAL_N - 1)) + 0.5)];
-  if (m > 3.5) base = m < 4.5 ? uShoe : (m < 5.5 ? uEye : uBag);
+  if (m > 3.5 && m < 6.5) base = m < 4.5 ? uShoe : (m < 5.5 ? uEye : uBag);
+  if (m > 0.5 && m < 1.5) base = mix(base, uRed.rgb, t2 * uMood2.w); // 화남: 피부를 빨강 쪽으로
   vec3 L = mix(uHemiGround, uHemiSky, 0.5 * n.y + 0.5) + uSunCol * max(dot(n, uSunDir), 0.0);
   float lum = dot(L, vec3(0.2126, 0.7152, 0.0722));
   vec3 sh = clamp(mix(vec3(lum), L, uShade.z) * uLightInv, vec3(uShade.x), vec3(uShade.y));
@@ -8941,8 +9081,14 @@ function v3InitBodies() {
   }
   const off = { cloth: 0, skin: CLOTHES.length };
   off.hair = off.skin + SKINS.length; off.pants = off.hair + HAIR.length; off.uni = off.pants + BD.PANTS.length;
-  const palHex = [...CLOTHES, ...SKINS, ...HAIR, ...BD.PANTS, ...uniHex], palN = palHex.length; // = off.uni + uniHex.length
+  off.fix = off.uni + uniHex.length; // 사람 3D-3: 소품 고정색(색 번호 V3_FIX_MAT0 + j → off.fix + j, 셰이더 PAL_FIX)
+  const fixHex = V3_FIX_MATS.map(k => BD.PROP_COL[k] || '#ff00ff');
+  const palHex = [...CLOTHES, ...SKINS, ...HAIR, ...BD.PANTS, ...uniHex, ...fixHex], palN = palHex.length; // = off.fix + V3_FIX_MATS.length
   const uniIdx = new Map(uniHex.map((h, j) => [h, off.uni + j]));
+  const D = V3_DEG, HC = V3_BODY_PIV.HAIR_C;
+  // 약속 확인(개발용): 색 번호 = V3_FIX_MAT0 + 목록 순서, 상세 모델 삼각형 350개 안쪽
+  V3_FIX_MATS.forEach((k, j) => { if (V3_MAT[k] !== V3_FIX_MAT0 + j) console.warn('V3_FIX_MATS 순서가 V3_MAT와 다릅니다', k); });
+  if (Dg.tris > 350) console.warn('3D 사람 상세 모델 삼각형이 350개를 넘습니다', Dg.tris);
   const u = T.UniformsUtils.merge([T.UniformsLib.fog]); // fogColor·fogNear·fogFar·fogDensity(three가 장면 안개로 채운다)
   Object.assign(u, {
     uPal: { value: palHex.map(rgb) }, // 배열 uniform은 merge(복제) 뒤에 넣는다
@@ -8959,9 +9105,19 @@ function v3InitBodies() {
     uSunDir: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Color(1, 1, 1) },
     uLightInv: { value: 1 }, uShade: { value: new T.Vector3(BD.SHADE[0], BD.SHADE[1], BD.SHADE[2]) },
     uShoe: { value: rgb(BD.SHOE) }, uEye: { value: rgb(BD.EYE) }, uBag: { value: rgb(BD.BAG) },
+    // 사람 3D-3: 대기 동작·스트레스 자세·체형·머리 모양(셰이더의 같은 이름 uniform)
+    uIdle: { value: new T.Vector4(BD.PHONE_ARM * D, BD.PHONE_HEAD * D, BD.WATCH_ARM * D, BD.WATCH_HEAD * D) },
+    uIdle2: { value: new T.Vector4(Math.max(0.1, BD.WATCH_PERIOD), Math.max(0.05, BD.WATCH_SEC), BD.SWAY * D, BD.SWAY_SPEED) },
+    uChance: { value: new T.Vector4(BD.IDLE_P[0], BD.IDLE_P[1], BD.HAIR_P[0], BD.HAIR_P[1]) },
+    uMood: { value: new T.Vector4(BD.TIRED_HEAD * D, BD.TIRED_ARM * D, BD.CROSS_ARM * D, BD.CROSS_IN * D) },
+    uMood2: { value: new T.Vector4(BD.TAP_ANG * D, BD.TAP_SPEED, BD.ANGRY_SWING, BD.ANGRY_RED) },
+    uProp: { value: new T.Vector4(BD.PHONE_IN * D, 0, 0, 0) },
+    uShape: { value: new T.Vector4(BD.HEIGHT[0], BD.HEIGHT[1], BD.WIDTH[0], BD.WIDTH[1]) },
+    uHairC: { value: new T.Vector4(HC[0], HC[1], HC[2], BD.SHORT_HAIR) },
+    uRed: { value: (() => { const c = rgb(BD.ANGRY_COL); return new T.Vector4(c.x, c.y, c.z, BD.CROSS_OFF * D); })() },
   });
   const mat = new T.ShaderMaterial({ uniforms: u, vertexShader: V3_BODY_VS, fragmentShader: V3_BODY_FS, fog: true, // 불투명·depthWrite 켬
-    defines: { PAL_N: palN } });
+    defines: { PAL_N: palN, PAL_FIX: off.fix } });
   mat.name = V3_BODY_SHADER; // three가 '#define SHADER_NAME'으로 넣는다 — 셰이더 오류가 어느 재질인지 알아낼 때 쓴다
   const su = T.UniformsUtils.merge([T.UniformsLib.fog]);
   su.uShadow = { value: new T.Vector4(BD.SHADOW.R, BD.SHADOW.A, BD.SHADOW.LIE_LEN, 0) };
@@ -9041,8 +9197,45 @@ function v3BodyPut(x, y, z, pose, yaw, phase, p, bright, bag, ci) {
   const A = a.iAnim.array;
   A[o4] = pose; // 앉기~자기: 자리 높이 h 그대로 · 그 밖: 걸음 위상(float 정밀도를 위해 한 바퀴 안으로)
   A[o4 + 1] = v3SeatedPose(pose) ? (phase || 0) : (phase || 0) % (Math.PI * 2);
-  A[o4 + 2] = bag ? 1 : 0; A[o4 + 3] = p ? hash3(id, 5, 11) : ((ci | 0) * 0.618) % 1;
+  // 사람 3D-3: iAnim.z = 가방 + 2 × 스트레스 단계 + 8 × 소품 번호(셰이더가 같은 식으로 푼다). 여행 가방이면 서류 가방·쇼핑백은 들지 않는다
+  let prop = v3PropOf(p);
+  if (bag && (prop === V3_PROP.BRIEF || prop === V3_PROP.SHOPBAG)) prop = V3_PROP.NONE;
+  A[o4 + 2] = (bag ? 1 : 0) + 2 * v3StressTier(p) + 8 * prop;
+  A[o4 + 3] = v3BodyRand(p, ci);
   return true;
+}
+// 사람별 난수(iAnim.w) — 셰이더는 여기서 키·너비·대기 동작·머리 모양을 서로 다른 값(fract(w × k))으로 뽑는다
+function v3BodyRand(p, ci) { return p ? hash3(p.id | 0, 5, 11) : ((ci | 0) * 0.618) % 1; }
+// 셰이더와 같은 키 배율(말풍선 높이를 머리에 맞출 때). Math.fround로 셰이더의 float와 맞춘다
+function v3HeightScale(p) {
+  if (!p || !V3.bodyOn) return 1;
+  const H = CONFIG.V3.BODY.HEIGHT, w = Math.fround(v3BodyRand(p, 0)), r = w * 7.31 - Math.floor(w * 7.31);
+  return H[0] + (H[1] - H[0]) * r;
+}
+// 스트레스 단계: 0 보통 · 1 짜증('…' 말풍선부터) · 2 화남('!' 말풍선부터)
+function v3StressTier(p) {
+  if (!p) return 0;
+  const s = curStress(p);
+  return s < SC.SHOW_DOTS ? 0 : s < SC.SHOW_BANG ? 1 : 2;
+}
+// 소품 번호(V3_PROP): 관리 직원 모자·청소 일의 대걸레, 이동 중(걷기·계단·대기·탑승)인 사무실 직원 서류 가방·상가에 들른 사람 쇼핑백
+function v3PropOf(p) {
+  if (!p) return V3_PROP.NONE;
+  if (p.role === 'staff') {
+    if (p.svc === 'security') return V3_PROP.CAP_GUARD;
+    if (p.svc === 'medical') return V3_PROP.CAP_MED;
+    if (p.svc === 'janitor' && p.job != null) { const j = findJob(p.job); if (j && j.kind === 'clean' && j.staff === p.id) return V3_PROP.MOP; }
+    return V3_PROP.NONE;
+  }
+  const st = p.state;
+  if (st !== 'walking' && st !== 'climbing' && st !== 'waiting' && st !== 'riding') return V3_PROP.NONE;
+  const until = R.shopBag.get(p.id);
+  if (until != null) {
+    if (until > G.time) return V3_PROP.SHOPBAG;
+    R.shopBag.delete(p.id); // 시간이 지났다
+  }
+  if (p.role === 'worker' && hash3(p.id | 0, 7, 13) < CONFIG.V3.BODY.BRIEF_P) return V3_PROP.BRIEF;
+  return V3_PROP.NONE;
 }
 // 프레임 끝: 상세/간단 모델 중 한쪽만 그린다(같은 버퍼라 바뀌는 순간 깜빡이지 않는다). 스프라이트를 쓰면 둘 다 0
 function v3BodyEnd() {
