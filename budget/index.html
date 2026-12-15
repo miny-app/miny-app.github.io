@@ -964,16 +964,12 @@
           incomeTotal > 0 ||
           (data.memo && data.memo.trim() !== '');
 
-        // 잔액 기준 금액: 수입을 적었으면 실제 수입, 없으면 예산 목표
-        const baseAmount = incomeTotal > 0 ? incomeTotal : effectiveGoal;
+        // 잔액 = 수입 - 총 지출 (예산 목표는 잔액 계산에 쓰지 않음)
+        const baseAmount = incomeTotal > 0 ? incomeTotal : null;
 
         let balance = null;
-        if (incomeTotal > 0) {
+        if (incomeTotal > 0 || totalSpent > 0) {
           balance = incomeTotal - totalSpent;
-        } else if (effectiveGoal !== null) {
-          balance = effectiveGoal - totalSpent;
-        } else if (totalSpent > 0) {
-          balance = -totalSpent;
         }
 
         return {
@@ -1000,7 +996,7 @@
         for (let m = 1; m <= 12; m++) {
           const stats = calculateMonthStats(year, m);
           if (stats.hasAnyRecord) hasAnyYearRecord = true;
-          // 달마다 실제 수입이 있으면 수입, 없으면 예산 목표를 합산
+          // 달마다 실제 수입을 합산
           if (stats.baseAmount !== null) {
             hasAnyAnnualGoal = true;
             annualGoal += stats.baseAmount;
