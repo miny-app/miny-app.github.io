@@ -124,19 +124,8 @@
         </div>
       </div>
 
-      <!-- 2행: 요약 카드 (수입 / 예산 목표 / 총 지출 / 최종 잔액) — 모든 카드 좌측 시작선 통일 -->
+      <!-- 2행: 요약 카드 (예산 목표 / 총 지출 / 수입 / 최종 잔액) — 최종 잔액 = 예산 목표 - 총 지출 + 수입 -->
       <div id="summary-grid" class="grid grid-cols-4 gap-1 sm:gap-2.5">
-        <!-- 0. 수입 (달력에 적은 수입 합계) -->
-        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
-          <div class="flex flex-col items-start text-left w-full">
-            <div id="income-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">수입</div>
-          </div>
-          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
-            <span id="total-income-display" class="text-[13px] sm:text-base font-bold tracking-tight text-emerald-600 tabular-nums truncate">0</span>
-            <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
-          </div>
-        </div>
-
         <!-- 1. 예산 목표 -->
         <div id="goal-card" class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
@@ -163,6 +152,17 @@
           </div>
           <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
             <span id="total-spent-display" class="text-[13px] sm:text-base font-bold tracking-tight text-ink tabular-nums truncate">0</span>
+            <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
+          </div>
+        </div>
+
+        <!-- 3. 수입 (달력에 적은 수입 합계) -->
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+          <div class="flex flex-col items-start text-left w-full">
+            <div id="income-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">수입</div>
+          </div>
+          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+            <span id="total-income-display" class="text-[13px] sm:text-base font-bold tracking-tight text-emerald-600 tabular-nums truncate">0</span>
             <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
           </div>
         </div>
@@ -296,10 +296,11 @@
         <table class="w-full border-collapse table-fixed">
           <thead>
             <tr class="border-b border-dotted border-zinc-200 text-[10px] sm:text-[11px] font-semibold text-muted h-7 sm:h-8">
-              <th class="py-1 px-1.5 sm:px-3 text-center w-[18%] sm:w-[16%] border-r border-solid border-zinc-200">연도</th>
-              <th class="py-1 px-2 sm:px-4 text-right w-[27%] sm:w-[28%] border-r border-solid border-zinc-200">수입</th>
-              <th class="py-1 px-2 sm:px-4 text-right w-[27%] sm:w-[28%] border-r border-solid border-zinc-200">총 지출</th>
-              <th class="py-1 px-2 sm:px-4 text-right w-[28%] sm:w-[28%]">잔액 (저축+주식)</th>
+              <th class="py-1 px-1 sm:px-3 text-center w-[14%] sm:w-[12%] border-r border-solid border-zinc-200">연도</th>
+              <th class="py-1 px-1.5 sm:px-4 text-right w-[21.5%] sm:w-[22%] border-r border-solid border-zinc-200">예산 목표</th>
+              <th class="py-1 px-1.5 sm:px-4 text-right w-[21.5%] sm:w-[22%] border-r border-solid border-zinc-200">총 지출</th>
+              <th class="py-1 px-1.5 sm:px-4 text-right w-[21.5%] sm:w-[22%] border-r border-solid border-zinc-200">수입</th>
+              <th class="py-1 px-1.5 sm:px-4 text-right w-[21.5%] sm:w-[22%]">최종 잔액</th>
             </tr>
           </thead>
           <tbody id="yearly-body">
@@ -964,12 +965,13 @@
           incomeTotal > 0 ||
           (data.memo && data.memo.trim() !== '');
 
-        // 잔액 = 수입 - 총 지출 (예산 목표는 잔액 계산에 쓰지 않음)
-        const baseAmount = incomeTotal > 0 ? incomeTotal : null;
+        // 최종 잔액 = 예산 목표 - 총 지출 + 수입
+        const goalNum = effectiveGoal !== null ? effectiveGoal : 0;
+        const baseAmount = effectiveGoal !== null || incomeTotal > 0 ? goalNum + incomeTotal : null;
 
         let balance = null;
-        if (incomeTotal > 0 || totalSpent > 0) {
-          balance = incomeTotal - totalSpent;
+        if (effectiveGoal !== null || incomeTotal > 0 || totalSpent > 0) {
+          balance = goalNum - totalSpent + incomeTotal;
         }
 
         return {
@@ -989,31 +991,39 @@
       // 특정 연도의 1월~12월 합산 통계 계산
       function calculateYearStats(year) {
         let annualGoal = 0;
+        let annualIncome = 0;
         let annualSpent = 0;
         let hasAnyAnnualGoal = false;
+        let hasAnyAnnualIncome = false;
         let hasAnyYearRecord = false;
 
         for (let m = 1; m <= 12; m++) {
           const stats = calculateMonthStats(year, m);
           if (stats.hasAnyRecord) hasAnyYearRecord = true;
-          // 달마다 실제 수입을 합산
-          if (stats.baseAmount !== null) {
+          if (stats.effectiveGoal !== null) {
             hasAnyAnnualGoal = true;
-            annualGoal += stats.baseAmount;
+            annualGoal += stats.effectiveGoal;
+          }
+          if (stats.incomeTotal > 0) {
+            hasAnyAnnualIncome = true;
+            annualIncome += stats.incomeTotal;
           }
           annualSpent += stats.totalSpent;
         }
 
+        // 연간 최종 잔액 = 예산 목표 합계 - 총 지출 + 수입
         let balance = null;
-        if (hasAnyAnnualGoal || hasAnyYearRecord) {
-          balance = annualGoal - annualSpent;
+        if (hasAnyAnnualGoal || hasAnyAnnualIncome || hasAnyYearRecord) {
+          balance = annualGoal - annualSpent + annualIncome;
         }
 
         return {
           year,
           annualGoal,
+          annualIncome,
           annualSpent,
           balance,
+          hasAnyAnnualIncome,
           hasAnyAnnualGoal,
           hasAnyYearRecord
         };
@@ -1022,9 +1032,8 @@
       // 월별 상단 요약 계산 갱신
       function updateMonthlySummary() {
         const stats = calculateMonthStats(currentYear, currentMonth);
-        const baseNum = stats.baseAmount !== null ? stats.baseAmount : 0;
-        const balance = baseNum - stats.totalSpent;
-        const hasAnyData = stats.baseAmount !== null || stats.totalSpent > 0;
+        const balance = stats.balance !== null ? stats.balance : 0;
+        const hasAnyData = stats.balance !== null;
 
         totalIncomeDisplayEl.textContent = formatNumber(stats.incomeTotal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
@@ -1242,16 +1251,19 @@
           }
 
           tr.innerHTML = `
-            <td class="py-1 px-1.5 sm:px-3 text-center text-xs sm:text-[13px] font-bold border-r border-solid border-zinc-200 tabular-nums ${
+            <td class="py-1 px-1 sm:px-3 text-center text-[11px] sm:text-[13px] font-bold border-r border-solid border-zinc-200 tabular-nums ${
               isSelectedYear ? 'text-accent' : stats.hasAnyYearRecord ? 'text-ink' : 'text-muted'
             }">${y}.</td>
-            <td class="py-1 px-2 sm:px-4 text-right text-xs sm:text-[13px] tabular-nums border-r border-solid border-zinc-200 ${
+            <td class="py-1 px-1.5 sm:px-4 text-right text-[11px] sm:text-[13px] tabular-nums truncate border-r border-solid border-zinc-200 ${
               stats.hasAnyAnnualGoal ? 'text-ink font-medium' : 'text-muted/35'
             }">${stats.hasAnyAnnualGoal ? formatNumber(stats.annualGoal) : '-'}</td>
-            <td class="py-1 px-2 sm:px-4 text-right text-xs sm:text-[13px] tabular-nums border-r border-solid border-zinc-200 ${
+            <td class="py-1 px-1.5 sm:px-4 text-right text-[11px] sm:text-[13px] tabular-nums truncate border-r border-solid border-zinc-200 ${
               stats.annualSpent > 0 ? 'text-ink font-semibold' : 'text-muted/35'
             }">${stats.hasAnyYearRecord || stats.annualSpent > 0 ? formatNumber(stats.annualSpent) : '-'}</td>
-            <td class="py-1 px-2 sm:px-4 text-right text-xs sm:text-[13px] tabular-nums ${balClass}">${balText}</td>
+            <td class="py-1 px-1.5 sm:px-4 text-right text-[11px] sm:text-[13px] tabular-nums truncate border-r border-solid border-zinc-200 ${
+              stats.hasAnyAnnualIncome ? 'text-emerald-600 font-medium' : 'text-muted/35'
+            }">${stats.hasAnyAnnualIncome ? formatNumber(stats.annualIncome) : '-'}</td>
+            <td class="py-1 px-1.5 sm:px-4 text-right text-[11px] sm:text-[13px] tabular-nums truncate ${balClass}">${balText}</td>
           `;
 
           tr.addEventListener('click', () => {
@@ -1267,15 +1279,11 @@
           yearlyBodyEl.appendChild(tr);
         });
 
-        latestAnnualBalance = selectedYearStats.annualGoal - selectedYearStats.annualSpent;
+        latestAnnualBalance = selectedYearStats.balance !== null ? selectedYearStats.balance : 0;
         yearlyGoalDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
-        totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
+        totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualIncome) || '0';
         totalSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
-        applyBalanceStyle(
-          totalBalanceDisplayEl,
-          latestAnnualBalance,
-          selectedYearStats.hasAnyAnnualGoal || selectedYearStats.hasAnyYearRecord
-        );
+        applyBalanceStyle(totalBalanceDisplayEl, latestAnnualBalance, selectedYearStats.balance !== null);
 
         renderCategorySummary(getPeriodRange(currentYear, 1).start, getPeriodRange(currentYear, 12).end);
 
@@ -1291,10 +1299,8 @@
           toggleYearlyBtn.classList.add('bg-accent', 'text-white', 'hover:bg-accent-hover');
           toggleYearlyBtn.classList.remove('bg-white', 'text-accent', 'hover:bg-accent-soft');
 
-          goalCardLabelEl.textContent = '수입';
+          goalCardLabelEl.textContent = '연간 예산 목표';
           incomeCardLabelEl.textContent = '연간 수입';
-          goalCardEl.classList.add('hidden');
-          summaryGridEl.classList.replace('grid-cols-4', 'grid-cols-3');
           spentCardLabelEl.textContent = '연간 총 지출';
           balanceCardLabelEl.textContent = '연간 최종 잔액';
 
@@ -1313,8 +1319,6 @@
 
           goalCardLabelEl.textContent = '예산 목표';
           incomeCardLabelEl.textContent = '수입';
-          goalCardEl.classList.remove('hidden');
-          summaryGridEl.classList.replace('grid-cols-3', 'grid-cols-4');
           spentCardLabelEl.textContent = '총 지출';
           balanceCardLabelEl.textContent = '최종 잔액';
 
