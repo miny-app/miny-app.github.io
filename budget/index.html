@@ -124,10 +124,21 @@
         </div>
       </div>
 
-      <!-- 2행: 3열 요약 카드 (예산 목표 / 총 지출 / 최종 잔액) — 모든 카드 좌측 시작선 통일 -->
-      <div class="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+      <!-- 2행: 요약 카드 (수입 / 예산 목표 / 총 지출 / 최종 잔액) — 모든 카드 좌측 시작선 통일 -->
+      <div id="summary-grid" class="grid grid-cols-4 gap-1 sm:gap-2.5">
+        <!-- 0. 수입 (달력에 적은 수입 합계) -->
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+          <div class="flex flex-col items-start text-left w-full">
+            <div id="income-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">수입</div>
+          </div>
+          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+            <span id="total-income-display" class="text-[13px] sm:text-base font-bold tracking-tight text-emerald-600 tabular-nums truncate">0</span>
+            <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
+          </div>
+        </div>
+
         <!-- 1. 예산 목표 -->
-        <div class="bg-surface rounded-xl px-2.5 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div id="goal-card" class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <label for="monthly-goal-input" id="goal-card-label" class="text-[11px] font-medium text-muted cursor-pointer whitespace-nowrap leading-tight">예산 목표</label>
           </div>
@@ -146,7 +157,7 @@
         </div>
 
         <!-- 2. 총 지출 -->
-        <div class="bg-surface rounded-xl px-2.5 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <div id="spent-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">총 지출</div>
           </div>
@@ -157,7 +168,7 @@
         </div>
 
         <!-- 3. 최종 잔액 + (저축+주식) — 동일한 블록 컨테이너 내 좌측 시작선 완벽 일치 -->
-        <div class="bg-surface rounded-xl px-2.5 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <div id="balance-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">최종 잔액</div>
             <div class="block text-[9px] sm:text-[10px] text-zinc-400 font-normal whitespace-nowrap leading-tight mt-0.5">(저축)</div>
@@ -316,11 +327,17 @@
   <div id="day-modal" class="fixed inset-0 bg-black/25 backdrop-blur-[1px] hidden items-end sm:items-center justify-center z-50 sm:px-4">
     <div class="bg-paper w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-lg flex flex-col max-h-[88dvh]">
       <div class="flex items-center justify-between gap-2 px-5 pt-4 pb-2 shrink-0">
-        <h2 id="day-modal-title" class="text-sm font-bold text-ink">11월 26일 지출</h2>
-        <div class="flex items-baseline gap-1 tabular-nums">
-          <span class="text-[11px] text-muted">합계</span>
-          <span id="day-modal-total" class="text-base font-extrabold text-ink">0</span>
-          <span class="text-xs text-muted">원</span>
+        <h2 id="day-modal-title" class="text-sm font-bold text-ink">11월 26일</h2>
+        <div class="flex items-baseline gap-2.5 tabular-nums">
+          <div id="day-modal-income-wrap" class="hidden items-baseline gap-1">
+            <span class="text-[11px] text-muted">수입</span>
+            <span id="day-modal-income" class="text-sm font-extrabold text-emerald-600">0</span>
+          </div>
+          <div class="flex items-baseline gap-1">
+            <span class="text-[11px] text-muted">지출</span>
+            <span id="day-modal-total" class="text-base font-extrabold text-ink">0</span>
+            <span class="text-xs text-muted">원</span>
+          </div>
         </div>
       </div>
       <div id="day-modal-body" class="flex-1 overflow-y-auto px-5 min-h-0"></div>
@@ -399,6 +416,7 @@
         { id: 'etc', label: '기타', color: '#A1A1AA' }
       ];
       const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
+      const INCOME_COLOR = '#059669';
 
       // 집계 시작일 (1 = 매월 1일~말일, 25 = 전월 25일~이달 24일)
       let periodStartDay = loadPeriodStartDay();
@@ -419,6 +437,10 @@
       const toggleYearlyBtn = document.getElementById('toggle-yearly-btn');
       const resetModalBtn = document.getElementById('reset-modal-btn');
 
+      const summaryGridEl = document.getElementById('summary-grid');
+      const goalCardEl = document.getElementById('goal-card');
+      const incomeCardLabelEl = document.getElementById('income-card-label');
+      const totalIncomeDisplayEl = document.getElementById('total-income-display');
       const goalCardLabelEl = document.getElementById('goal-card-label');
       const spentCardLabelEl = document.getElementById('spent-card-label');
       const balanceCardLabelEl = document.getElementById('balance-card-label');
@@ -634,6 +656,7 @@
         if (digits === '') {
           delete data.days[String(date.getDate())];
           delete data.items[String(date.getDate())];
+          delete data.income[String(date.getDate())];
         } else {
           data.days[String(date.getDate())] = digits;
         }
@@ -672,6 +695,47 @@
           data.days[key] = String(clean.reduce((s, it) => s + Number(it.a), 0));
         }
         saveMonthData(y, m, data);
+      }
+
+      // 일별 수입 목록 [{n: 내용, a: 금액}]
+      function normalizeIncome(data, dayKey) {
+        const list = data.income[dayKey];
+        if (!Array.isArray(list)) return [];
+        return list
+          .filter((it) => it && parseDigits(it.a) !== '' && Number(parseDigits(it.a)) > 0)
+          .map((it) => ({ n: String(it.n || ''), a: parseDigits(it.a) }));
+      }
+
+      function getDayIncome(date) {
+        const data = loadMonthData(date.getFullYear(), date.getMonth() + 1);
+        return normalizeIncome(data, String(date.getDate()));
+      }
+
+      function setDayIncome(date, list) {
+        const y = date.getFullYear();
+        const m = date.getMonth() + 1;
+        const key = String(date.getDate());
+        const data = loadMonthData(y, m);
+        const clean = list.filter((it) => it.a !== '' && Number(it.a) > 0);
+        if (clean.length === 0) {
+          delete data.income[key];
+        } else {
+          data.income[key] = clean;
+        }
+        saveMonthData(y, m, data);
+      }
+
+      function sumIncomeInRange(start, end) {
+        const cache = {};
+        let total = 0;
+        getDatesInRange(start, end).forEach((d) => {
+          const k = `${d.getFullYear()}_${d.getMonth() + 1}`;
+          if (!cache[k]) cache[k] = loadMonthData(d.getFullYear(), d.getMonth() + 1);
+          normalizeIncome(cache[k], String(d.getDate())).forEach((it) => {
+            total += Number(it.a) || 0;
+          });
+        });
+        return total;
       }
 
       // 기간 내 품목별 합계
@@ -764,7 +828,8 @@
           cardCost: '',
           memo: '',
           days: {},
-          items: {}
+          items: {},
+          income: {}
         };
       }
 
@@ -779,7 +844,8 @@
             cardCost: parsed.cardCost ?? '',
             memo: parsed.memo ?? '',
             days: parsed.days && typeof parsed.days === 'object' ? parsed.days : {},
-            items: parsed.items && typeof parsed.items === 'object' ? parsed.items : {}
+            items: parsed.items && typeof parsed.items === 'object' ? parsed.items : {},
+            income: parsed.income && typeof parsed.income === 'object' ? parsed.income : {}
           };
         } catch (err) {
           return getEmptyMonthData();
@@ -884,6 +950,7 @@
         const data = loadMonthData(year, month);
         const { start, end } = getPeriodRange(year, month);
         const dailyTotal = sumDailyInRange(start, end);
+        const incomeTotal = sumIncomeInRange(start, end);
 
         const fixedCost = data.fixedCost !== '' ? Number(data.fixedCost) : 0;
         const cardCost = data.cardCost !== '' ? Number(data.cardCost) : 0;
@@ -894,10 +961,16 @@
           data.fixedCost !== '' ||
           data.cardCost !== '' ||
           dailyTotal > 0 ||
+          incomeTotal > 0 ||
           (data.memo && data.memo.trim() !== '');
 
+        // 잔액 기준 금액: 수입을 적었으면 실제 수입, 없으면 예산 목표
+        const baseAmount = incomeTotal > 0 ? incomeTotal : effectiveGoal;
+
         let balance = null;
-        if (effectiveGoal !== null) {
+        if (incomeTotal > 0) {
+          balance = incomeTotal - totalSpent;
+        } else if (effectiveGoal !== null) {
           balance = effectiveGoal - totalSpent;
         } else if (totalSpent > 0) {
           balance = -totalSpent;
@@ -910,6 +983,8 @@
           cardCost,
           totalSpent,
           effectiveGoal,
+          incomeTotal,
+          baseAmount,
           balance,
           hasAnyRecord
         };
@@ -925,9 +1000,10 @@
         for (let m = 1; m <= 12; m++) {
           const stats = calculateMonthStats(year, m);
           if (stats.hasAnyRecord) hasAnyYearRecord = true;
-          if (stats.effectiveGoal !== null) {
+          // 달마다 실제 수입이 있으면 수입, 없으면 예산 목표를 합산
+          if (stats.baseAmount !== null) {
             hasAnyAnnualGoal = true;
-            annualGoal += stats.effectiveGoal;
+            annualGoal += stats.baseAmount;
           }
           annualSpent += stats.totalSpent;
         }
@@ -950,10 +1026,11 @@
       // 월별 상단 요약 계산 갱신
       function updateMonthlySummary() {
         const stats = calculateMonthStats(currentYear, currentMonth);
-        const goalNum = stats.effectiveGoal !== null ? stats.effectiveGoal : 0;
-        const balance = goalNum - stats.totalSpent;
-        const hasAnyData = stats.effectiveGoal !== null || stats.totalSpent > 0;
+        const baseNum = stats.baseAmount !== null ? stats.baseAmount : 0;
+        const balance = baseNum - stats.totalSpent;
+        const hasAnyData = stats.baseAmount !== null || stats.totalSpent > 0;
 
+        totalIncomeDisplayEl.textContent = formatNumber(stats.incomeTotal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
         applyBalanceStyle(totalBalanceDisplayEl, balance, hasAnyData);
 
@@ -1015,7 +1092,7 @@
             cell.className = `relative flex flex-col justify-between px-1 sm:px-2 py-0.5 sm:py-1 min-h-[34px] sm:min-h-[42px] min-w-0 transition-colors cursor-pointer hover:bg-surface active:bg-zinc-200/60 ${colBorderClass}`;
             cell.setAttribute('role', 'button');
             cell.tabIndex = 0;
-            cell.setAttribute('aria-label', `${dateMonth}월 ${day}일 지출 입력`);
+            cell.setAttribute('aria-label', `${dateMonth}월 ${day}일 지출·수입 입력`);
 
             const dateColor =
               dayIdx === 0 ? 'text-rose-500' : dayIdx === 6 ? 'text-blue-500' : 'text-zinc-400';
@@ -1056,6 +1133,16 @@
             }
 
             cell.appendChild(topRow);
+
+            const dayIncome = getDayIncome(date).reduce((s, it) => s + Number(it.a), 0);
+            if (dayIncome > 0) {
+              const incomeEl = document.createElement('span');
+              incomeEl.className =
+                'block w-full text-right text-[9px] sm:text-[11px] font-semibold text-emerald-600 tabular-nums leading-tight min-w-0 truncate pointer-events-none';
+              incomeEl.textContent = `+${formatNumber(dayIncome)}`;
+              cell.appendChild(incomeEl);
+            }
+
             cell.appendChild(dayAmountEl);
             rowGrid.appendChild(cell);
           });
@@ -1186,6 +1273,7 @@
 
         latestAnnualBalance = selectedYearStats.annualGoal - selectedYearStats.annualSpent;
         yearlyGoalDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
+        totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
         applyBalanceStyle(
           totalBalanceDisplayEl,
@@ -1208,6 +1296,9 @@
           toggleYearlyBtn.classList.remove('bg-white', 'text-accent', 'hover:bg-accent-soft');
 
           goalCardLabelEl.textContent = '수입';
+          incomeCardLabelEl.textContent = '연간 수입';
+          goalCardEl.classList.add('hidden');
+          summaryGridEl.classList.replace('grid-cols-4', 'grid-cols-3');
           spentCardLabelEl.textContent = '연간 총 지출';
           balanceCardLabelEl.textContent = '연간 최종 잔액';
 
@@ -1225,6 +1316,9 @@
           toggleYearlyBtn.classList.add('bg-white', 'text-accent', 'hover:bg-accent-soft');
 
           goalCardLabelEl.textContent = '예산 목표';
+          incomeCardLabelEl.textContent = '수입';
+          goalCardEl.classList.remove('hidden');
+          summaryGridEl.classList.replace('grid-cols-3', 'grid-cols-4');
           spentCardLabelEl.textContent = '총 지출';
           balanceCardLabelEl.textContent = '최종 잔액';
 
@@ -1339,7 +1433,7 @@
         } else {
           const { start, end } = getPeriodRange(currentYear, currentMonth);
           modalTitleEl.textContent = `${currentYear}년 ${currentMonth}월 내역을 초기화할까요?`;
-          modalDescEl.textContent = `${formatYMD(start)} ~ ${formatYMD(end)} 기간의 지출과 예산 목표, 고정비, 카드값, memo가 모두 삭제됩니다.`;
+          modalDescEl.textContent = `${formatYMD(start)} ~ ${formatYMD(end)} 기간의 지출·수입과 예산 목표, 고정비, 카드값, memo가 모두 삭제됩니다.`;
         }
         resetModalEl.classList.remove('hidden');
         resetModalEl.classList.add('flex');
@@ -1390,7 +1484,7 @@
           const isEmpty =
             md.monthlyGoal === '' && md.fixedCost === '' && md.cardCost === '' &&
             (!md.memo || md.memo === '') && Object.keys(md.days).length === 0 &&
-            Object.keys(md.items).length === 0;
+            Object.keys(md.items).length === 0 && Object.keys(md.income).length === 0;
           if (isEmpty) localStorage.removeItem(getMonthStorageKey(y, m));
         });
       }
@@ -1579,19 +1673,26 @@
       const saveDayBtn = document.getElementById('save-day-btn');
       const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
+      const dayModalIncomeWrapEl = document.getElementById('day-modal-income-wrap');
+      const dayModalIncomeEl = document.getElementById('day-modal-income');
+      // 모달 섹션: 맨 위 수입, 그 아래 지출 품목들
+      const INCOME_SECTION = { id: 'income', label: '수입', color: INCOME_COLOR, income: true };
+      const DAY_SECTIONS = [INCOME_SECTION].concat(CATEGORIES);
+
       let dayModalDate = null;
-      let dayDraft = {}; // { 카테고리: [{n, a}] }
+      let dayDraft = {}; // { 카테고리 또는 'income': [{n, a}] }
 
       function openDayModal(date) {
         dayModalDate = date;
         dayDraft = {};
-        CATEGORY_IDS.forEach((id) => (dayDraft[id] = []));
+        DAY_SECTIONS.forEach((sec) => (dayDraft[sec.id] = []));
         getDayItems(date).forEach((it) => dayDraft[it.c].push({ n: it.n, a: it.a }));
+        getDayIncome(date).forEach((it) => dayDraft.income.push({ n: it.n, a: it.a }));
         // 품목마다 바로 적을 수 있도록 빈 칸 하나씩 기본 제공 (저장 시 빈 칸은 무시)
-        CATEGORY_IDS.forEach((id) => {
-          if (dayDraft[id].length === 0) dayDraft[id].push({ n: '', a: '' });
+        DAY_SECTIONS.forEach((sec) => {
+          if (dayDraft[sec.id].length === 0) dayDraft[sec.id].push({ n: '', a: '' });
         });
-        dayModalTitleEl.textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAYS[date.getDay()]}) 지출`;
+        dayModalTitleEl.textContent = `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAYS[date.getDay()]})`;
         renderDayModalBody();
         dayModalEl.classList.remove('hidden');
         dayModalEl.classList.add('flex');
@@ -1605,30 +1706,41 @@
 
       function updateDayModalTotals() {
         let total = 0;
-        CATEGORIES.forEach((cat) => {
+        let incomeTotal = 0;
+        DAY_SECTIONS.forEach((cat) => {
           const sub = dayDraft[cat.id].reduce((s, it) => s + (Number(it.a) || 0), 0);
-          total += sub;
+          if (cat.income) incomeTotal += sub;
+          else total += sub;
           const el = document.getElementById(`day-cat-sub-${cat.id}`);
           if (el) {
-            el.textContent = sub > 0 ? `${formatNumber(sub)}원` : '';
+            el.textContent = sub > 0 ? `${cat.income ? '+' : ''}${formatNumber(sub)}원` : '';
           }
         });
         dayModalTotalEl.textContent = formatNumber(total) || '0';
+        dayModalIncomeEl.textContent = `+${formatNumber(incomeTotal)}`;
+        dayModalIncomeWrapEl.classList.toggle('hidden', incomeTotal <= 0);
+        dayModalIncomeWrapEl.classList.toggle('flex', incomeTotal > 0);
       }
 
       function renderDayModalBody(focusCat, focusIdx) {
         dayModalBodyEl.innerHTML = '';
-        CATEGORIES.forEach((cat, catIdx) => {
+        DAY_SECTIONS.forEach((cat, catIdx) => {
           const sec = document.createElement('div');
-          sec.className = `py-2 ${catIdx < CATEGORIES.length - 1 ? 'border-b border-dotted border-zinc-200' : ''}`;
+          // 수입 섹션 아래는 실선으로 지출과 구분
+          const divider = cat.income
+            ? 'border-b border-solid border-zinc-200 pb-3 mb-1'
+            : catIdx < DAY_SECTIONS.length - 1
+              ? 'border-b border-dotted border-zinc-200'
+              : '';
+          sec.className = `py-2 ${divider}`;
 
           const head = document.createElement('div');
           head.className = 'flex items-center justify-between gap-2';
           head.innerHTML = `
             <div class="flex items-center gap-1.5 min-w-0">
               <i class="inline-block w-2 h-2 rounded-full shrink-0" style="background:${cat.color}"></i>
-              <span class="text-[13px] font-bold text-ink">${cat.label}</span>
-              <span id="day-cat-sub-${cat.id}" class="text-[11px] font-semibold text-muted tabular-nums"></span>
+              <span class="text-[13px] font-bold ${cat.income ? 'text-emerald-700' : 'text-ink'}">${cat.label}</span>
+              <span id="day-cat-sub-${cat.id}" class="text-[11px] font-semibold ${cat.income ? 'text-emerald-600' : 'text-muted'} tabular-nums"></span>
             </div>`;
           const addBtn = document.createElement('button');
           addBtn.type = 'button';
@@ -1648,7 +1760,7 @@
 
             const nameInput = document.createElement('input');
             nameInput.type = 'text';
-            nameInput.placeholder = '내용 (선택)';
+            nameInput.placeholder = cat.income ? '내용 (예: 월급, 용돈)' : '내용 (선택)';
             nameInput.value = it.n;
             nameInput.className = 'flex-1 min-w-0 bg-surface rounded-md px-2 py-1.5 text-[13px] text-ink';
             nameInput.addEventListener('input', (e) => {
@@ -1714,6 +1826,10 @@
           });
         });
         setDayItems(dayModalDate, items);
+        const incomeList = dayDraft.income
+          .filter((it) => it.a !== '' && Number(it.a) > 0)
+          .map((it) => ({ n: it.n.trim(), a: it.a }));
+        setDayIncome(dayModalDate, incomeList);
         closeDayModal();
         renderMonthlyCalendar();
       });
