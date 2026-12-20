@@ -76,6 +76,14 @@
       outline: none;
     }
 
+    /* 금액 더하기 [+] 버튼: 상단 입력칸은 입력 중일 때만 표시 */
+    .amt-plus-focus {
+      display: none;
+    }
+    .amt-field:focus-within .amt-plus-focus {
+      display: inline-flex;
+    }
+
     .tabular-nums {
       font-variant-numeric: tabular-nums;
     }
@@ -1334,28 +1342,118 @@
         updatePeriodRangeLabel();
       }
 
+      // ===== 금액 더하기 입력 (예: 5,000+3,000+1,200 → 9,200) =====
+      function normalizeAmountExpr(str) {
+        return String(str ?? '')
+          .replace(/[^0-9+]/g, '')
+          .replace(/\++/g, '+')
+          .replace(/^\+/, '');
+      }
+
+      function evalAmountExpr(str) {
+        const parts = normalizeAmountExpr(str).split('+').filter((p) => p !== '');
+        if (parts.length === 0) return '';
+        return String(parts.reduce((s, p) => s + Number(p), 0));
+      }
+
+      function formatAmountExpr(str) {
+        return normalizeAmountExpr(str)
+          .split('+')
+          .map((p) => (p === '' ? '' : formatNumber(parseInt(p, 10))))
+          .join('+');
+      }
+
+      // 금액 입력칸에 '+'로 계속 더하는 기능을 붙이고, 모바일용 [+] 버튼을 돌려줌
+      // onChange(합계 숫자 문자열) / opts.hintEl: '= 합계' 표시 요소 / opts.onlyWhenFocused: 입력 중일 때만 버튼 표시
+      function setupAmountInput(input, onChange, opts = {}) {
+        const hintEl = opts.hintEl || null;
+
+        function updateHint() {
+          if (!hintEl) return;
+          const hasPlus = input.value.includes('+');
+          const total = evalAmountExpr(input.value);
+          hintEl.textContent = hasPlus ? `= ${formatNumber(total) || '0'}원` : '';
+          hintEl.classList.toggle('hidden', !hasPlus);
+        }
+
+        function sync() {
+          input.value = formatAmountExpr(input.value);
+          updateHint();
+          onChange(evalAmountExpr(input.value));
+        }
+
+        function collapse() {
+          if (!input.value.includes('+')) return;
+          const total = evalAmountExpr(input.value);
+          input.value = total !== '' ? formatNumber(total) : '';
+          updateHint();
+          onChange(total);
+        }
+
+        input.addEventListener('input', sync);
+        input.addEventListener('blur', collapse);
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            input.blur();
+          } else if (e.key === '=') {
+            e.preventDefault();
+            collapse();
+          }
+        });
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.setAttribute('aria-label', '금액 더하기');
+        btn.title = '금액 더하기';
+        btn.className =
+          (opts.onlyWhenFocused ? 'amt-plus-focus ' : 'inline-flex ') +
+          'items-center justify-center self-center shrink-0 w-6 h-6 rounded-md bg-accent-soft text-accent text-sm font-bold leading-none hover:bg-zinc-200 active:bg-zinc-200 transition';
+        btn.textContent = '+';
+
+        // 입력칸 포커스를 잃지 않도록 기본 동작을 막고 바로 '+'를 붙임
+        function press(e) {
+          e.preventDefault();
+          if (document.activeElement !== input) input.focus();
+          const v = input.value;
+          if (v !== '' && !v.endsWith('+')) input.value = v + '+';
+          const len = input.value.length;
+          try {
+            input.setSelectionRange(len, len);
+          } catch (err) {}
+          updateHint();
+        }
+        btn.addEventListener('touchstart', press, { passive: false });
+        btn.addEventListener('mousedown', press);
+        btn.addEventListener('click', (e) => e.preventDefault());
+
+        return btn;
+      }
+
+      // 상단 금액 입력칸: 입력 중일 때 [+] 버튼 표시
+      function attachHeaderAmountInput(input, onChange) {
+        const btn = setupAmountInput(input, onChange, { onlyWhenFocused: true });
+        input.parentElement.classList.add('amt-field');
+        input.insertAdjacentElement('afterend', btn);
+      }
+
       // 상단 입력 이벤트 바인딩
-      monthlyGoalInputEl.addEventListener('input', (e) => {
-        const digits = parseDigits(e.target.value);
-        e.target.value = digits !== '' ? formatNumber(digits) : '';
+      attachHeaderAmountInput(monthlyGoalInputEl, (digits) => {
         const latest = loadMonthData(currentYear, currentMonth);
         latest.monthlyGoal = digits;
         saveMonthData(currentYear, currentMonth, latest);
         updateMonthlySummary();
       });
 
-      fixedCostInputEl.addEventListener('input', (e) => {
-        const digits = parseDigits(e.target.value);
-        e.target.value = digits !== '' ? formatNumber(digits) : '';
+      attachHeaderAmountInput(fixedCostInputEl, (digits) => {
         const latest = loadMonthData(currentYear, currentMonth);
         latest.fixedCost = digits;
         saveMonthData(currentYear, currentMonth, latest);
         updateMonthlySummary();
       });
 
-      cardCostInputEl.addEventListener('input', (e) => {
-        const digits = parseDigits(e.target.value);
-        e.target.value = digits !== '' ? formatNumber(digits) : '';
+      attachHeaderAmountInput(cardCostInputEl, (digits) => {
         const latest = loadMonthData(currentYear, currentMonth);
         latest.cardCost = digits;
         saveMonthData(currentYear, currentMonth, latest);
@@ -1368,9 +1466,7 @@
         saveMonthData(currentYear, currentMonth, latest);
       });
 
-      yearlySavingsGoalInputEl.addEventListener('input', (e) => {
-        const digits = parseDigits(e.target.value);
-        e.target.value = digits !== '' ? formatNumber(digits) : '';
+      attachHeaderAmountInput(yearlySavingsGoalInputEl, (digits) => {
         saveYearlySavingsGoal(currentYear, digits);
         updateSavingsTrackerUI();
       });
@@ -1776,12 +1872,17 @@
             amtInput.placeholder = '0';
             amtInput.value = it.a !== '' ? formatNumber(it.a) : '';
             amtInput.className = 'w-full min-w-0 bg-transparent p-0 text-right text-[13px] font-semibold text-ink tabular-nums';
-            amtInput.addEventListener('input', (e) => {
-              const digits = parseDigits(e.target.value);
-              e.target.value = digits !== '' ? formatNumber(digits) : '';
-              it.a = digits;
-              updateDayModalTotals();
-            });
+            // 금액 더하기: 5,000+3,000 처럼 이어서 입력하면 합계로 저장
+            const hintEl = document.createElement('div');
+            hintEl.className = 'hidden text-right text-[11px] font-semibold text-accent tabular-nums mt-0.5 pr-[60px]';
+            const plusBtn = setupAmountInput(
+              amtInput,
+              (digits) => {
+                it.a = digits;
+                updateDayModalTotals();
+              },
+              { hintEl }
+            );
             const won = document.createElement('span');
             won.className = 'text-[11px] text-muted shrink-0';
             won.textContent = '원';
@@ -1801,8 +1902,10 @@
 
             row.appendChild(nameInput);
             row.appendChild(amtWrap);
+            row.appendChild(plusBtn);
             row.appendChild(delBtn);
             sec.appendChild(row);
+            sec.appendChild(hintEl);
 
             if (focusCat === cat.id && focusIdx === idx) {
               requestAnimationFrame(() => {
