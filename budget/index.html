@@ -188,8 +188,8 @@
         </div>
       </div>
 
-      <!-- 품목별 합계 (식비 / 생필품 / 나들이 / 외식비 / 카페 / 배달 / 경조사 / 병원비 / 기타) -->
-      <div id="category-summary" class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1 sm:gap-1.5"></div>
+      <!-- 품목별 합계 (식비 / 생필품 / 나들이 / 외식비 / 카페 / 배달 / 경조사 / 병원비 / 간식 / 꾸밈비 / 기타) -->
+      <div id="category-summary" class="grid grid-cols-3 sm:grid-cols-6 gap-1 sm:gap-1.5"></div>
 
       <!-- 3행 (월별 보기 전용): 가로 한 줄 입력 바 3개 (고정비 / 카드값 / memo) -->
       <div id="monthly-inputs-wrapper" class="flex flex-col gap-1 sm:gap-1.5">
@@ -422,6 +422,8 @@
         { id: 'delivery', label: '배달', color: '#EC4899' },
         { id: 'event', label: '경조사', color: '#8B5CF6' },
         { id: 'hospital', label: '병원비', color: '#14B8A6' },
+        { id: 'snack', label: '간식', color: '#F97316' },
+        { id: 'beauty', label: '꾸밈비', color: '#D946EF' },
         { id: 'etc', label: '기타', color: '#A1A1AA' }
       ];
       const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
