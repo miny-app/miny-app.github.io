@@ -175,17 +175,18 @@
           </div>
         </div>
 
-        <!-- 4. 최종 잔액 + 금액 밑 총 사용금액(총 지출 - 수입) -->
+        <!-- 4. 총 사용금액(총 지출 - 수입) + 금액 밑 최종 잔액 -->
         <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
-            <div id="balance-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">최종 잔액</div>          </div>
+            <div class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">총 사용금액</div>
+          </div>
           <div class="mt-1.5 flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
-            <span id="total-balance-display" class="text-[13px] sm:text-base font-bold tracking-tight text-ink tabular-nums truncate">0</span>
+            <span id="balance-spent-display" class="text-[13px] sm:text-base font-bold tracking-tight text-ink tabular-nums truncate">0</span>
             <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
           </div>
           <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1 w-full min-w-0 text-[10px] sm:text-[11px] text-muted leading-tight">
-            <span class="whitespace-nowrap">총 사용금액</span>
-            <span class="font-semibold tabular-nums whitespace-nowrap"><span id="balance-spent-display">0</span>원</span>
+            <span id="balance-card-label" class="whitespace-nowrap">최종 잔액</span>
+            <span class="font-semibold tabular-nums whitespace-nowrap"><span id="total-balance-display" class="text-ink">0</span>원</span>
           </div>
         </div>
       </div>
