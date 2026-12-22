@@ -135,11 +135,11 @@
       <!-- 2행: 요약 카드 (예산 목표 / 총 지출 / 수입 / 최종 잔액) — 최종 잔액 = 예산 목표 - 총 지출 + 수입 -->
       <div id="summary-grid" class="grid grid-cols-4 gap-1 sm:gap-2.5">
         <!-- 1. 예산 목표 -->
-        <div id="goal-card" class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div id="goal-card" class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <label for="monthly-goal-input" id="goal-card-label" class="text-[11px] font-medium text-muted cursor-pointer whitespace-nowrap leading-tight">예산 목표</label>
           </div>
-          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+          <div class="mt-1.5 flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
             <input
               type="text"
               inputmode="numeric"
@@ -154,36 +154,38 @@
         </div>
 
         <!-- 2. 총 지출 -->
-        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <div id="spent-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">총 지출</div>
           </div>
-          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+          <div class="mt-1.5 flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
             <span id="total-spent-display" class="text-[13px] sm:text-base font-bold tracking-tight text-ink tabular-nums truncate">0</span>
             <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
           </div>
         </div>
 
         <!-- 3. 수입 (달력에 적은 수입 합계) -->
-        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <div id="income-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">수입</div>
           </div>
-          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+          <div class="mt-1.5 flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
             <span id="total-income-display" class="text-[13px] sm:text-base font-bold tracking-tight text-emerald-600 tabular-nums truncate">0</span>
             <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
           </div>
         </div>
 
-        <!-- 3. 최종 잔액 + (저축+주식) — 동일한 블록 컨테이너 내 좌측 시작선 완벽 일치 -->
-        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col justify-between min-w-0 min-h-[64px] sm:min-h-[72px]">
+        <!-- 4. 최종 잔액 + 금액 밑 총 사용금액 -->
+        <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
-            <div id="balance-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">최종 잔액</div>
-            <div class="block text-[9px] sm:text-[10px] text-zinc-400 font-normal whitespace-nowrap leading-tight mt-0.5">(저축)</div>
-          </div>
-          <div class="mt-auto flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
+            <div id="balance-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">최종 잔액</div>          </div>
+          <div class="mt-1.5 flex items-baseline justify-start gap-0.5 sm:gap-1 w-full min-w-0 text-left">
             <span id="total-balance-display" class="text-[13px] sm:text-base font-bold tracking-tight text-ink tabular-nums truncate">0</span>
             <span class="text-[10px] sm:text-xs text-muted shrink-0">원</span>
+          </div>
+          <div class="mt-0.5 flex flex-wrap items-baseline gap-x-1 w-full min-w-0 text-[10px] sm:text-[11px] text-muted leading-tight">
+            <span class="whitespace-nowrap">총 사용금액</span>
+            <span class="font-semibold tabular-nums whitespace-nowrap"><span id="balance-spent-display">0</span>원</span>
           </div>
         </div>
       </div>
@@ -459,7 +461,8 @@
       const yearlyGoalDisplayEl = document.getElementById('yearly-goal-display');
       const totalSpentDisplayEl = document.getElementById('total-spent-display');
       const totalBalanceDisplayEl = document.getElementById('total-balance-display');
-      const categorySummaryEl = document.getElementById('category-summary');
+      const balanceSpentDisplayEl = document.getElementById('balance-spent-display');
+      const categorySummaryEl =document.getElementById('category-summary');
 
       const monthlyInputsWrapperEl = document.getElementById('monthly-inputs-wrapper');
       const fixedCostInputEl = document.getElementById('fixed-cost-input');
@@ -1047,6 +1050,7 @@
 
         totalIncomeDisplayEl.textContent = formatNumber(stats.incomeTotal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
+        balanceSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
         applyBalanceStyle(totalBalanceDisplayEl, balance, hasAnyData);
 
         const { start, end } = getPeriodRange(currentYear, currentMonth);
@@ -1293,6 +1297,7 @@
         yearlyGoalDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
         totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualIncome) || '0';
         totalSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
+        balanceSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
         applyBalanceStyle(totalBalanceDisplayEl, latestAnnualBalance, selectedYearStats.balance !== null);
 
         renderCategorySummary(getPeriodRange(currentYear, 1).start, getPeriodRange(currentYear, 12).end);
