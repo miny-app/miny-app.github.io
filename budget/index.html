@@ -175,7 +175,7 @@
           </div>
         </div>
 
-        <!-- 4. 최종 잔액 + 금액 밑 총 사용금액 -->
+        <!-- 4. 최종 잔액 + 금액 밑 총 사용금액(총 지출 - 수입) -->
         <div class="bg-surface rounded-xl px-2 sm:px-4 py-2 flex flex-col min-w-0 min-h-[64px] sm:min-h-[72px]">
           <div class="flex flex-col items-start text-left w-full">
             <div id="balance-card-label" class="text-[11px] font-medium text-muted whitespace-nowrap leading-tight">최종 잔액</div>          </div>
@@ -1050,7 +1050,8 @@
 
         totalIncomeDisplayEl.textContent = formatNumber(stats.incomeTotal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
-        balanceSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
+        // 총 사용금액 = 총 지출 - 수입
+        balanceSpentDisplayEl.textContent = formatNumber(stats.totalSpent - stats.incomeTotal) || '0';
         applyBalanceStyle(totalBalanceDisplayEl, balance, hasAnyData);
 
         const { start, end } = getPeriodRange(currentYear, currentMonth);
@@ -1297,7 +1298,8 @@
         yearlyGoalDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
         totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualIncome) || '0';
         totalSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
-        balanceSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
+        balanceSpentDisplayEl.textContent =
+          formatNumber(selectedYearStats.annualSpent - selectedYearStats.annualIncome) || '0';
         applyBalanceStyle(totalBalanceDisplayEl, latestAnnualBalance, selectedYearStats.balance !== null);
 
         renderCategorySummary(getPeriodRange(currentYear, 1).start, getPeriodRange(currentYear, 12).end);
