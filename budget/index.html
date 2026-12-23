@@ -945,9 +945,18 @@
         return weeks;
       }
 
+      // 총 사용금액 = 총 지출 - 수입 (수입이 더 많으면 남은 만큼 +로 표시)
+      function renderNetSpent(spent, income) {
+        const net = spent - income;
+        const isSurplus = net < 0;
+        balanceSpentDisplayEl.textContent = isSurplus ? `+${formatNumber(-net)}` : formatNumber(net);
+        balanceSpentDisplayEl.classList.toggle('text-emerald-600', isSurplus);
+        balanceSpentDisplayEl.classList.toggle('text-ink', !isSurplus);
+      }
+
       // 잔액 텍스트 색상 적용
       function applyBalanceStyle(el, balance, hasAnyData) {
-        el.textContent = formatNumber(balance) || '0';
+        el.textContent = `${balance > 0 ? '+' : ''}${formatNumber(balance) || '0'}`;
         el.classList.remove('text-ink', 'text-accent', 'text-danger');
         if (!hasAnyData) {
           el.classList.add('text-ink');
@@ -1051,8 +1060,7 @@
 
         totalIncomeDisplayEl.textContent = formatNumber(stats.incomeTotal) || '0';
         totalSpentDisplayEl.textContent = formatNumber(stats.totalSpent) || '0';
-        // 총 사용금액 = 총 지출 - 수입
-        balanceSpentDisplayEl.textContent = formatNumber(stats.totalSpent - stats.incomeTotal) || '0';
+        renderNetSpent(stats.totalSpent, stats.incomeTotal);
         applyBalanceStyle(totalBalanceDisplayEl, balance, hasAnyData);
 
         const { start, end } = getPeriodRange(currentYear, currentMonth);
@@ -1299,8 +1307,7 @@
         yearlyGoalDisplayEl.textContent = formatNumber(selectedYearStats.annualGoal) || '0';
         totalIncomeDisplayEl.textContent = formatNumber(selectedYearStats.annualIncome) || '0';
         totalSpentDisplayEl.textContent = formatNumber(selectedYearStats.annualSpent) || '0';
-        balanceSpentDisplayEl.textContent =
-          formatNumber(selectedYearStats.annualSpent - selectedYearStats.annualIncome) || '0';
+        renderNetSpent(selectedYearStats.annualSpent, selectedYearStats.annualIncome);
         applyBalanceStyle(totalBalanceDisplayEl, latestAnnualBalance, selectedYearStats.balance !== null);
 
         renderCategorySummary(getPeriodRange(currentYear, 1).start, getPeriodRange(currentYear, 12).end);
